@@ -26,10 +26,10 @@
     <ul>
       <li>Floating transfer panel with cloud storage quota, 1-click pause/resume or reconnect, per-file progress bars, transfer speed (MB/s), ETA, and a rolling speed chart.</li>
       <li xml:lang="pt_BR">Painel flutuante com quota da nuvem, botão de pausar/retomar ou reconectar com 1 clique, progresso por arquivo, velocidade (MB/s), ETA e gráfico de velocidade em tempo real.</li>
-      <li>Supports OAuth providers (Google Drive, OneDrive, Dropbox, Box, pCloud) and direct credentials (Amazon S3 / MinIO / Wasabi, Nextcloud / WebDAV, Mega, FTP, SFTP).</li>
-      <li xml:lang="pt_BR">Suporte a provedores OAuth (Google Drive, OneDrive, Dropbox, Box, pCloud) e credenciais diretas (Amazon S3 / MinIO / Wasabi, Nextcloud / WebDAV, Mega, FTP, SFTP).</li>
-      <li>Live bandwidth limiting (--bwlimit), SSD VFS cache usage meter and 1-click cache cleaner, Dark/Light/Auto theme, and Dolphin/Nautilus/Thunar/Nemo sidebar integration.</li>
-      <li xml:lang="pt_BR">Controle de banda em tempo real (--bwlimit), medidor e limpeza de cache VFS no SSD, tema Claro/Escuro/Automático e atalho automático no Dolphin/Nautilus/Thunar/Nemo.</li>
+      <li>Supports OAuth providers (Google Drive, OneDrive, Dropbox, Box, pCloud), Proton Drive, Backblaze B2, SMB/Samba NAS, S3/R2/Wasabi/MinIO, WebDAV, Mega, FTP/SFTP, and end-to-end encrypted vaults (rclone crypt).</li>
+      <li xml:lang="pt_BR">Suporte a provedores OAuth (Google Drive, OneDrive, Dropbox, Box, pCloud), Proton Drive, Backblaze B2, SMB/Samba NAS, S3/R2/Wasabi/MinIO, WebDAV, Mega, FTP/SFTP e cofres criptografados ponta-a-ponta (rclone crypt).</li>
+      <li>Live bandwidth limiting (--bwlimit), SSD VFS cache usage meter and 1-click cache cleaner, sleep/wake auto-reconnect, Dark/Light/Auto theme, and Dolphin/Nautilus context menus &amp; sidebar integration.</li>
+      <li xml:lang="pt_BR">Controle de banda em tempo real (--bwlimit), medidor e limpeza de cache VFS no SSD, reconexão pós-suspensão, tema Claro/Escuro/Automático, atalhos na barra lateral e menu de contexto no Dolphin/Nautilus.</li>
     </ul>
   </description>
 
@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1.3" date="2026-11-28">
+      <description>
+        <p>Multi-cloud stability, end-to-end encryption, native desktop polish, and bucket/subpath mounting: per-remote bucket/subfolder mount path for S3/R2/B2/SMB/SFTP/WebDAV, optional Google Drive OAuth Client ID/Secret in new cloud wizard with non-blocking updates, full rclone.conf password validation and one-click encryption/decryption in GUI, native KDE Dolphin &amp; GNOME Nautilus context menu actions (Copy Shareable Link for files &amp; folders / Open on Web), QtDBus bundled in AppImage &amp; .deb for sleep/wake reconnect, aggregated multi-mount sync indicator, false-positive API throttling fix at 99-100%, per-remote log collection and stronger diagnostic sanitization.</p>
+      </description>
+    </release>
     <release version="1.1.2" date="2026-11-19">
       <description>
         <p>Dolphin responsiveness, autostart reliability, and transfer/download acceleration: 24h directory cache with 16M read-ahead and adaptive Google Drive pacer for instant Dolphin browsing, native multi-stream FUSE downloads (--vfs-read-chunk-streams 4) and selectable performance profiles (Balanced, Large Downloads/Streaming, Safe Upload), built-in Parallel Turbo Transfer modal (rclone copy --transfers N --multi-thread-streams 4), direct Google Drive custom OAuth Client ID and Client Secret configuration in Cloud Settings, asymmetric Upload:Download bandwidth limits, real-time instantaneous transfer speed with upload/download direction indicators and API rate-limit detection, configurable SSD VFS cache retention (--vfs-cache-max-age), and hardened XDG/systemd autostart across KDE Plasma 6, GNOME, AppImage, and Flatpak.</p>

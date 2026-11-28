@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -326,3 +327,258 @@ def clean_integration(path: str) -> None:
     """Helper to remove integration from all supported environments."""
     remove_gtk_bookmark(path)
     remove_kde_place(path)
+
+
+def _get_kde_servicemenu_paths() -> list[str]:
+    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    return [
+        os.path.join(xdg_data, "kio", "servicemenus", "ducksdrive.desktop"),
+        os.path.join(xdg_data, "kservices5", "ServiceMenus", "ducksdrive.desktop"),
+    ]
+
+
+def _get_nautilus_scripts_dir() -> str:
+    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    return os.path.join(xdg_data, "nautilus", "scripts")
+
+
+def _strip_autostart_flag(exec_cmd: str) -> str:
+    if exec_cmd.endswith(" --autostart"):
+        return exec_cmd[: -len(" --autostart")]
+    return exec_cmd
+
+
+def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, str]]:
+    """
+    Maps a local file or folder inside any configured DucksDrive mount point
+    to `(remote_name, mount_point, relative_remote_path)`, or None if outside mounts.
+    """
+    from ducksdrive.core.rclone_settings import load_config
+
+    target_abs = os.path.abspath(os.path.expanduser(local_path))
+    candidates: list[tuple[str, str]] = []
+    cfg = load_config()
+    remotes_cfg = cfg.get("remotes_config")
+    custom_remotes: set[str] = set()
+    if isinstance(remotes_cfg, dict):
+        for rem, r_cfg in remotes_cfg.items():
+            if not isinstance(r_cfg, dict):
+                continue
+            clean_rem = str(rem).rstrip(":")
+            mp_raw = str(r_cfg.get("custom_mount_point") or r_cfg.get("mount_path") or "").strip()
+            if clean_rem and mp_raw:
+                custom_remotes.add(clean_rem)
+                candidates.append((clean_rem, os.path.abspath(os.path.expanduser(mp_raw))))
+
+    cloud_base = os.path.abspath(os.path.expanduser("~/CloudDrives"))
+    if os.path.isdir(cloud_base):
+        try:
+            with os.scandir(cloud_base) as it:
+                for entry in it:
+                    if entry.is_dir() and entry.name not in custom_remotes:
+                        candidates.append((entry.name, os.path.abspath(entry.path)))
+        except OSError:
+            pass
+
+    best_match: Optional[tuple[str, str, str]] = None
+    best_len = -1
+    for rem_name, mp in candidates:
+        try:
+            if os.path.commonpath([mp, target_abs]) == mp and len(mp) > best_len:
+                rel = os.path.relpath(target_abs, mp)
+                rel_posix = "" if rel == "." else rel.replace(os.sep, "/")
+                best_match = (rem_name, mp, rel_posix)
+                best_len = len(mp)
+        except ValueError:
+            continue
+    return best_match
+
+
+def copy_text_to_clipboard_cli(text: str) -> bool:
+    """Copies text to the system clipboard using wl-copy, xclip, or xsel without blocking."""
+    from ducksdrive.core.rclone_config import get_clean_env
+
+    tools: list[list[str]] = []
+    wl = shutil.which("wl-copy")
+    if wl and (os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY")):
+        tools.append([wl])
+    xclip = shutil.which("xclip")
+    if xclip:
+        tools.append([xclip, "-selection", "clipboard"])
+    xsel = shutil.which("xsel")
+    if xsel:
+        tools.append([xsel, "--clipboard", "--input"])
+    if wl and [wl] not in tools:
+        tools.append([wl])
+
+    env = get_clean_env(include_keyring=False)
+    for cmd in tools:
+        try:
+            res = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=3, env=env)
+            if res.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def install_filemanager_context_menus() -> bool:
+    """
+    Installs native right-click context menu entries for KDE Dolphin (KIO service menu)
+    and GNOME Nautilus scripts (Copy Shareable Link / Open on Web).
+    """
+    from ducksdrive.core.rclone_settings import _resolve_autostart_command
+    from ducksdrive.i18n import tr
+
+    exec_cmd, _try_exec, icon_path = _resolve_autostart_command()
+    base_exec = _strip_autostart_flag(exec_cmd)
+    ok = True
+
+    kde_desktop_path = _get_kde_servicemenu_paths()[0]
+    copy_label = tr("Copiar Link Compartilhável (DucksDrive)")
+    web_label = tr("Abrir na Web (DucksDrive)")
+    kde_content = (
+        "[Desktop Entry]\n"
+        "Type=Service\n"
+        "MimeType=all/all;\n"
+        "Actions=DucksDriveCopyLink;DucksDriveOpenWeb;\n"
+        "X-KDE-Submenu=DucksDrive\n"
+        "\n"
+        "[Desktop Action DucksDriveCopyLink]\n"
+        f"Name={copy_label}\n"
+        f"Icon={icon_path}\n"
+        f"Exec={base_exec} --action copy-link %f\n"
+        "\n"
+        "[Desktop Action DucksDriveOpenWeb]\n"
+        f"Name={web_label}\n"
+        f"Icon={icon_path}\n"
+        f"Exec={base_exec} --action open-web %f\n"
+    )
+    try:
+        needs_write = True
+        if os.path.exists(kde_desktop_path):
+            try:
+                with open(kde_desktop_path, "r", encoding="utf-8") as f:
+                    needs_write = f.read() != kde_content
+            except OSError:
+                needs_write = True
+        if needs_write:
+            _atomic_write_text(kde_desktop_path, kde_content)
+        os.chmod(kde_desktop_path, 0o755)
+    except Exception as exc:
+        logger.debug("Failed to install KDE Dolphin service menu: %s", exc)
+        ok = False
+
+    scripts_dir = _get_nautilus_scripts_dir()
+    nautilus_base = os.path.dirname(scripts_dir)
+    if os.path.isdir(nautilus_base) or shutil.which("nautilus") is not None:
+        script_defs = [
+            (
+                os.path.join(scripts_dir, "DucksDrive - Copiar Link"),
+                f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
+                f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
+                f"exec {base_exec} --action copy-link \"$TARGET\"\n",
+            ),
+            (
+                os.path.join(scripts_dir, "DucksDrive - Abrir na Web"),
+                f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
+                f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
+                f"exec {base_exec} --action open-web \"$TARGET\"\n",
+            ),
+        ]
+        for s_path, s_body in script_defs:
+            try:
+                needs_write = True
+                if os.path.exists(s_path):
+                    try:
+                        with open(s_path, "r", encoding="utf-8") as f:
+                            needs_write = f.read() != s_body
+                    except OSError:
+                        needs_write = True
+                if needs_write:
+                    _atomic_write_text(s_path, s_body)
+                os.chmod(s_path, 0o755)
+            except Exception as exc:
+                logger.debug("Failed to install Nautilus script %s: %s", s_path, exc)
+                ok = False
+
+    return ok
+
+
+def remove_filemanager_context_menus() -> bool:
+    """Removes DucksDrive KDE Dolphin service menus and GNOME Nautilus scripts."""
+    ok = True
+    for p in _get_kde_servicemenu_paths():
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError as exc:
+                logger.debug("Failed to remove %s: %s", p, exc)
+                ok = False
+
+    scripts_dir = _get_nautilus_scripts_dir()
+    if os.path.isdir(scripts_dir):
+        try:
+            for name in os.listdir(scripts_dir):
+                if name.startswith("DucksDrive - "):
+                    try:
+                        os.remove(os.path.join(scripts_dir, name))
+                    except OSError:
+                        ok = False
+        except OSError:
+            ok = False
+    return ok
+
+
+def run_context_action(action: str, target_path: str) -> int:
+    """
+    Handles `--action copy-link|open-web <local_path>` invoked by Dolphin/Nautilus context menus.
+    """
+    from ducksdrive.core.rclone_config import create_public_link, get_clean_env, get_provider_web_url
+    from ducksdrive.i18n import tr
+    from ducksdrive.system.notifications import notify_info, notify_warning
+
+    resolved = resolve_mount_for_local_path(target_path)
+    if resolved is None:
+        notify_warning(
+            "DucksDrive",
+            tr("O item selecionado não está dentro de uma pasta montada pelo DucksDrive."),
+        )
+        return 1
+
+    remote_name, _mp, rel_path = resolved
+    if action == "copy-link":
+        ok, payload = create_public_link(remote_name, rel_path)
+        if not ok:
+            notify_warning(tr("Link Compartilhável"), str(payload))
+            return 1
+        copied = copy_text_to_clipboard_cli(payload)
+        if copied:
+            notify_info("DucksDrive", tr("Link de '%s' copiado para a área de transferência!") % (rel_path or remote_name))
+        else:
+            notify_info("DucksDrive", payload)
+        return 0
+
+    if action == "open-web":
+        web_url = get_provider_web_url(remote_name)
+        if not web_url:
+            notify_warning("DucksDrive", tr("Este provedor não possui painel web cadastrado."))
+            return 1
+        opener = shutil.which("xdg-open")
+        if opener:
+            try:
+                subprocess.Popen(
+                    [opener, web_url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    env=get_clean_env(include_keyring=False),
+                )
+                return 0
+            except Exception as exc:
+                logger.debug("Failed to launch browser for %s: %s", web_url, exc)
+        if open_local_folder(web_url):
+            return 0
+        return 1
+
+    return 1

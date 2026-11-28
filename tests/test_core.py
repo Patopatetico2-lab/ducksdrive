@@ -650,3 +650,100 @@ class TestReliabilityAndProviders:
                 assert "--no-obscure" in cmd
                 assert "obs_pw1" in cmd
                 assert "obs_pw2" in cmd
+
+    def test_remote_path_mounting_link_and_url_flag_masking(self, qapp, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_config, rclone_daemon, rclone_settings
+
+        cfg_file = tmp_path / "config.json"
+        monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(cfg_file))
+        monkeypatch.setattr(rclone_settings, "CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(rclone_settings, "_CONFIG_CACHE", None)
+        monkeypatch.setattr(rclone_settings, "_CONFIG_MTIME", None)
+        rclone_settings.save_remote_config("my_r2", {"remote_path": "/prod-bucket/"})
+
+        fake_ok = MagicMock(returncode=0, stdout="https://example.com/share\n", stderr="")
+        with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_config.subprocess.run", return_value=fake_ok) as mock_run:
+                ok, url = rclone_config.create_public_link("my_r2", "docs/report.pdf")
+                assert ok is True
+                assert url == "https://example.com/share"
+                assert mock_run.call_args.args[0] == [
+                    "/usr/bin/rclone",
+                    "link",
+                    "my_r2:prod-bucket/docs/report.pdf",
+                ]
+
+        masked = rclone_config.mask_command([
+            "rclone",
+            "mount",
+            "https://alice:hunter2@nextcloud.local/dav",
+            "--s3-secret-access-key",
+            "s3_top_secret",
+            "--crypt-password=crypt_pw",
+            "--vfs-cache-mode",
+            "full",
+        ])
+        assert "hunter2" not in masked
+        assert "s3_top_secret" not in masked
+        assert "crypt_pw" not in masked
+        assert "https://alice:******@nextcloud.local/dav" in masked
+        assert "--s3-secret-access-key ******" in masked
+        assert "--crypt-password=******" in masked
+        assert "--vfs-cache-mode full" in masked
+
+        # Verify daemon formatted_remote picks up remote_path
+        d = rclone_daemon.RcloneDaemon(remote_name="my_r2")
+        monkeypatch.setattr(rclone_daemon, "is_path_mounted", lambda _p: False)
+        monkeypatch.setattr(rclone_daemon, "get_remote_type_fast", lambda _r: "s3")
+        monkeypatch.setattr(rclone_daemon, "supports_vfs_read_chunk_streams", lambda _b: True)
+        fake_proc = MagicMock()
+        fake_proc.poll.return_value = None
+        monkeypatch.setattr(rclone_daemon, "LOG_DIR", str(tmp_path))
+        with patch("ducksdrive.core.rclone_daemon.shutil.which", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_daemon.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                d.start("my_r2", startup_timeout=1.0)
+                cmd = mock_popen.call_args.args[0]
+                assert "my_r2:prod-bucket" in cmd
+                if d._startup_timer is not None:
+                    d._startup_timer.stop()
+                d.process = None
+
+    def test_throttled_detection_ignores_finalizing_at_99_percent(self, monkeypatch):
+        from ducksdrive.core import rclone_stats
+
+        poller = rclone_stats.RcloneStatsPoller(
+            rclone_stats.RCCredentials(user="u", password="p"),
+            poll_interval=0.05,
+        )
+        emitted: list[rclone_stats.StatsData] = []
+        poller.stats_updated.connect(emitted.append)
+
+        tick = {"n": 0}
+
+        def fake_fetch(_creds, timeout=2.5):
+            tick["n"] += 1
+            if tick["n"] <= 3:
+                return rclone_stats.StatsData(
+                    is_online=True,
+                    speed_bytes_per_sec=0.0,
+                    active_transfers=[{"name": "big.iso", "percentage": 100}],
+                )
+            if tick["n"] <= 6:
+                return rclone_stats.StatsData(
+                    is_online=True,
+                    speed_bytes_per_sec=0.0,
+                    active_transfers=[{"name": "mid.iso", "percentage": 45}],
+                )
+            poller._running = False
+            return rclone_stats.StatsData(is_online=True, speed_bytes_per_sec=0.0, active_transfers=[])
+
+        monkeypatch.setattr(rclone_stats, "fetch_rclone_stats", fake_fetch)
+        monkeypatch.setattr(rclone_stats, "fetch_vfs_stats", lambda _c, timeout=2.0: {})
+        monkeypatch.setattr(rclone_stats, "rc_request", lambda _c, _ep, timeout=2.0: (200, {"queue": []}))
+        monkeypatch.setattr(rclone_stats, "fetch_rclone_transferred", lambda _c, timeout=2.0: [])
+        poller.run()
+
+        # First 3 ticks (100% finalizing) must NOT mark is_throttled
+        assert all(st.is_throttled is False for st in emitted[:3])
+        # Tick 6 (3rd tick at 45% with 0 B/s) MUST mark is_throttled=True
+        assert emitted[5].is_throttled is True

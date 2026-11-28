@@ -123,6 +123,20 @@ class NewRemoteDialog(QDialog):
         self.conditional_layout.addRow(tr("Password:"), self.ftp_pass_input)
         self.conditional_layout.addRow(tr("Domínio SMB (Opcional):"), self.smb_domain_input)
 
+        # Google Drive Optional Custom OAuth Credentials (Anti Rate-Limit)
+        self.drive_client_id_input = QLineEdit()
+        self.drive_client_id_input.setPlaceholderText(tr("Opcional — ex: 123456-abc.apps.googleusercontent.com"))
+        self.drive_client_secret_input = QLineEdit()
+        self.drive_client_secret_input.setPlaceholderText(tr("Opcional — ex: GOCSPX-..."))
+        self.drive_client_secret_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.conditional_layout.addRow(tr("Client ID (Opcional):"), self.drive_client_id_input)
+        self.conditional_layout.addRow(tr("Client Secret (Opcional):"), self.drive_client_secret_input)
+
+        # Optional Remote Bucket / Subfolder (S3, B2, SMB, SFTP, FTP, WebDAV)
+        self.remote_path_input = QLineEdit()
+        self.remote_path_input.setPlaceholderText(tr("Opcional — ex: meu-bucket, Public ou Documentos"))
+        self.conditional_layout.addRow(tr("Bucket / Subpasta Remota:"), self.remote_path_input)
+
         # Encrypted Vault (rclone crypt) Fields
         self.crypt_no_base_label = QLabel(
             tr("Configure primeiro uma nuvem base (Google Drive, OneDrive, S3, etc.) antes de criar um cofre criptografado.")
@@ -232,6 +246,9 @@ class NewRemoteDialog(QDialog):
             self.ftp_user_input,
             self.ftp_pass_input,
             self.smb_domain_input,
+            self.drive_client_id_input,
+            self.drive_client_secret_input,
+            self.remote_path_input,
             self.crypt_no_base_label,
             self.crypt_base_combo,
             self.crypt_folder_input,
@@ -244,23 +261,29 @@ class NewRemoteDialog(QDialog):
 
         if rtype == "webdav":
             self.ftp_pass_input.setPlaceholderText(tr("Password"))
+            self.remote_path_input.setPlaceholderText(tr("Opcional — subpasta remota (ex: Documentos)"))
             self.conditional_layout.setRowVisible(self.webdav_url_input, True)
             self.conditional_layout.setRowVisible(self.ftp_user_input, True)
             self.conditional_layout.setRowVisible(self.ftp_pass_input, True)
+            self.conditional_layout.setRowVisible(self.remote_path_input, True)
             self.btn_create.setText(tr("Criar Nuvem WebDAV"))
         elif rtype == "s3":
+            self.remote_path_input.setPlaceholderText(tr("Opcional — nome do bucket (ex: meu-bucket)"))
             for f in (
                 self.s3_preset_combo,
                 self.s3_key_input,
                 self.s3_secret_input,
                 self.s3_region_input,
                 self.s3_endpoint_input,
+                self.remote_path_input,
             ):
                 self.conditional_layout.setRowVisible(f, True)
             self.btn_create.setText(tr("Criar Nuvem S3"))
         elif rtype == "b2":
+            self.remote_path_input.setPlaceholderText(tr("Opcional — nome do bucket B2 (ex: meu-bucket)"))
             self.conditional_layout.setRowVisible(self.b2_account_input, True)
             self.conditional_layout.setRowVisible(self.b2_key_input, True)
+            self.conditional_layout.setRowVisible(self.remote_path_input, True)
             self.btn_create.setText(tr("Criar Nuvem Backblaze B2"))
         elif rtype == "mega":
             self.conditional_layout.setRowVisible(self.mega_user_input, True)
@@ -275,17 +298,21 @@ class NewRemoteDialog(QDialog):
             if rtype == "sftp":
                 self.ftp_pass_input.setPlaceholderText(tr("Opcional se usar chave SSH / ssh-agent"))
                 self.ftp_host_input.setPlaceholderText(tr("ftp.example.com ou ip"))
+                self.remote_path_input.setPlaceholderText(tr("Opcional — subpasta remota (ex: /dados)"))
             elif rtype == "smb":
                 self.ftp_pass_input.setPlaceholderText(tr("Opcional para compartilhamento convidado"))
                 self.ftp_host_input.setPlaceholderText(tr("nas.local ou 192.168.1.10"))
+                self.remote_path_input.setPlaceholderText(tr("Opcional — compartilhamento (ex: Public)"))
             else:
                 self.ftp_pass_input.setPlaceholderText(tr("Password"))
                 self.ftp_host_input.setPlaceholderText(tr("ftp.example.com ou ip"))
+                self.remote_path_input.setPlaceholderText(tr("Opcional — subpasta remota (ex: /public)"))
             self.conditional_layout.setRowVisible(self.ftp_host_input, True)
             self.conditional_layout.setRowVisible(self.ftp_user_input, True)
             self.conditional_layout.setRowVisible(self.ftp_pass_input, True)
             if rtype == "smb":
                 self.conditional_layout.setRowVisible(self.smb_domain_input, True)
+            self.conditional_layout.setRowVisible(self.remote_path_input, True)
             self.btn_create.setText(tr("Criar Nuvem %s") % rtype.upper())
         elif rtype == "crypt":
             has_base = self.crypt_base_combo.count() > 0
@@ -300,6 +327,9 @@ class NewRemoteDialog(QDialog):
                 self.conditional_layout.setRowVisible(f, True)
             self.btn_create.setText(tr("Criar Cofre Criptografado"))
         else:
+            if rtype == "drive":
+                self.conditional_layout.setRowVisible(self.drive_client_id_input, True)
+                self.conditional_layout.setRowVisible(self.drive_client_secret_input, True)
             self.btn_create.setText(tr("Iniciar Autorização no Browser"))
         self.adjustSize()
 
@@ -366,8 +396,25 @@ class NewRemoteDialog(QDialog):
             if not self.crypt_pass_input.text().strip("\r\n"):
                 QMessageBox.warning(self, tr("Erro de Input"), missing_msg)
                 return
+        elif rtype == "drive":
+            cid = self.drive_client_id_input.text().strip()
+            csec = self.drive_client_secret_input.text().strip()
+            if bool(cid) != bool(csec):
+                QMessageBox.warning(
+                    self,
+                    tr("Credenciais Incompletas"),
+                    tr("Informe tanto o Google Client ID quanto o Client Secret (ou deixe ambos em branco)."),
+                )
+                return
 
         super().accept()
+
+    def get_remote_path(self) -> str:
+        """Returns the optional remote bucket or subfolder configured in the wizard."""
+        rtype = str(self.type_combo.currentData() or "")
+        if rtype in ("s3", "b2", "smb", "sftp", "ftp", "webdav"):
+            return self.remote_path_input.text().strip().strip("/")
+        return ""
 
     def get_data(self) -> tuple[str, str, dict[str, str]]:
         rtype = str(self.type_combo.currentData() or "")
@@ -439,6 +486,12 @@ class NewRemoteDialog(QDialog):
                 domain = self.smb_domain_input.text().strip()
                 if domain:
                     extra_params["domain"] = domain
+        elif rtype == "drive":
+            cid = self.drive_client_id_input.text().strip()
+            csec = self.drive_client_secret_input.text().strip()
+            if cid and csec:
+                extra_params["client_id"] = cid
+                extra_params["client_secret"] = csec
         elif rtype == "crypt":
             base_remote = str(
                 self.crypt_base_combo.currentData() or self.crypt_base_combo.currentText() or ""

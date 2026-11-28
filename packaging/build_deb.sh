@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PKG_NAME="ducksdrive"
-PKG_VER="1.1.2"
+PKG_VER="1.1.3"
 PKG_REL="1"
 DEB_FILE="${PKG_NAME}_${PKG_VER}-${PKG_REL}_all.deb"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,13 +60,14 @@ Section: utils
 Priority: optional
 Architecture: all
 Installed-Size: $INSTALLED_SIZE
-Depends: python3, rclone, fuse3 | fuse, python3-pyside6.qtwidgets | python3-venv, python3-pyside6.qtgui | python3-pip, python3-pyside6.qtcore | python3-pip, python3-pyside6.qtsvg | python3-venv, libxcb-cursor0
+Depends: python3, rclone, fuse3 | fuse, python3-pyside6.qtwidgets | python3-venv, python3-pyside6.qtgui | python3-pip, python3-pyside6.qtcore | python3-pip, python3-pyside6.qtsvg | python3-venv, python3-pyside6.qtdbus | python3-venv, libxcb-cursor0
 Maintainer: DucksDrive <https://github.com/Patopatetico2-lab/ducksdrive>
 Homepage: https://github.com/Patopatetico2-lab/ducksdrive
 Description: Lightweight Linux system tray client for Rclone FUSE mounts
  DucksDrive is a Python (PySide6/Qt6) desktop client and GUI for mounting
- and managing cloud storage (Google Drive, OneDrive, Dropbox, Mega, S3,
- Nextcloud/WebDAV, SFTP) via rclone and FUSE3 on Linux.
+ and managing cloud storage (Google Drive, OneDrive, Dropbox, Proton Drive,
+ Mega, Backblaze B2, S3/R2, Nextcloud/WebDAV, SMB, SFTP, Crypt) via rclone
+ and FUSE3 on Linux.
 EOF
 chmod 644 "$CTRL_DIR/control"
 

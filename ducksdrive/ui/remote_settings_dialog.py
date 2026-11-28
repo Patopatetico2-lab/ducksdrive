@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from ducksdrive.i18n import tr
 from ducksdrive.core.rclone_config import (
+    TaskRunner,
     get_drive_client_credentials,
     get_remote_type_fast,
     update_drive_client_credentials,
@@ -71,6 +72,7 @@ class RemoteSettingsDialog(QDialog):
         self._initial_drive_creds = (
             get_drive_client_credentials(self.remote_name) if self.remote_type == "drive" else ("", "")
         )
+        self._runner = TaskRunner(self)
         self.saved = False
 
         self.setWindowTitle(tr("Configurações da Nuvem: %s") % self.remote_name)
@@ -135,6 +137,10 @@ class RemoteSettingsDialog(QDialog):
         mp_row.addWidget(self.mount_path_edit)
         mp_row.addWidget(self.btn_browse)
         mount_layout.addRow(tr("Ponto de Montagem Personalizado:"), mp_row)
+
+        self.remote_path_edit = QLineEdit()
+        self.remote_path_edit.setPlaceholderText(tr("Opcional — ex: meu-bucket, Public ou Documentos"))
+        mount_layout.addRow(tr("Bucket / Subpasta Remota:"), self.remote_path_edit)
 
         self.ro_checkbox = QCheckBox(tr("Montar sempre como Somente Leitura (--read-only)"))
         mount_layout.addRow("", self.ro_checkbox)
@@ -255,6 +261,7 @@ class RemoteSettingsDialog(QDialog):
 
     def _load_values(self) -> None:
         self.mount_path_edit.setText(str(self.remote_cfg.get("custom_mount_point") or ""))
+        self.remote_path_edit.setText(str(self.remote_cfg.get("remote_path") or ""))
         self.ro_checkbox.setChecked(bool(self.remote_cfg.get("read_only", False)))
         self.auto_mount_checkbox.setChecked(bool(self.remote_cfg.get("auto_mount", False)))
 
@@ -345,6 +352,18 @@ class RemoteSettingsDialog(QDialog):
         if path:
             self.mount_path_edit.setText(path)
 
+    def done(self, r: int) -> None:
+        self._runner.wait_all(3000, run_queued=False)
+        super().done(r)
+
+    def _finish_save(self, updated_cfg: dict[str, object]) -> None:
+        if save_remote_config(self.remote_name, updated_cfg):
+            self.saved = True
+            self.remote_cfg = updated_cfg
+            self.accept()
+        else:
+            QMessageBox.critical(self, tr("Erro"), tr("Falha ao gravar o arquivo de configuração."))
+
     def _on_save(self) -> None:
         custom_mp = self.mount_path_edit.text().strip()
         if custom_mp:
@@ -374,6 +393,7 @@ class RemoteSettingsDialog(QDialog):
                     pass
 
         read_only = self.ro_checkbox.isChecked()
+        remote_path = self.remote_path_edit.text().strip().strip("/")
         flags = self.flags_edit.text().strip()
         if flags:
             try:
@@ -390,6 +410,17 @@ class RemoteSettingsDialog(QDialog):
         cache_gb = self.cache_spin.value()
         cache_str = f"{cache_gb}G" if cache_gb > 0 else ""
 
+        updated_cfg = {
+            "custom_mount_point": custom_mp,
+            "remote_path": remote_path,
+            "read_only": read_only,
+            "auto_mount": self.auto_mount_checkbox.isChecked(),
+            "custom_flags": flags,
+            "bwlimit": bw,
+            "vfs_cache_max_size": cache_str,
+            "performance_profile": prof,
+        }
+
         if self.client_id_edit is not None and self.client_secret_edit is not None:
             new_cid = self.client_id_edit.text().strip()
             new_csec = self.client_secret_edit.text().strip()
@@ -401,25 +432,27 @@ class RemoteSettingsDialog(QDialog):
                         tr("Informe tanto o Google Client ID quanto o Client Secret (ou deixe ambos em branco)."),
                     )
                     return
-                ok_upd, msg_upd = update_drive_client_credentials(self.remote_name, new_cid, new_csec)
-                if not ok_upd:
-                    QMessageBox.warning(self, tr("Erro ao Atualizar Client ID"), msg_upd)
-                    return
-                self._initial_drive_creds = (new_cid, new_csec)
 
-        updated_cfg = {
-            "custom_mount_point": custom_mp,
-            "read_only": read_only,
-            "auto_mount": self.auto_mount_checkbox.isChecked(),
-            "custom_flags": flags,
-            "bwlimit": bw,
-            "vfs_cache_max_size": cache_str,
-            "performance_profile": prof,
-        }
+                self.btn_save.setEnabled(False)
 
-        if save_remote_config(self.remote_name, updated_cfg):
-            self.saved = True
-            self.remote_cfg = updated_cfg
-            self.accept()
-        else:
-            QMessageBox.critical(self, tr("Erro"), tr("Falha ao gravar o arquivo de configuração."))
+                def _on_oauth_updated(res: object) -> None:
+                    if not self.isVisible():
+                        return
+                    self.btn_save.setEnabled(True)
+                    ok_upd, msg_upd = res if isinstance(res, tuple) else (False, tr("Erro desconhecido"))
+                    if not ok_upd:
+                        QMessageBox.warning(self, tr("Erro ao Atualizar Client ID"), str(msg_upd))
+                        return
+                    self._initial_drive_creds = (new_cid, new_csec)
+                    self._finish_save(updated_cfg)
+
+                self._runner.submit(
+                    update_drive_client_credentials,
+                    self.remote_name,
+                    new_cid,
+                    new_csec,
+                    callback=_on_oauth_updated,
+                )
+                return
+
+        self._finish_save(updated_cfg)

@@ -668,7 +668,9 @@ class RcloneDaemon(QObject):
         self.current_extra_args = list(extra_args) if extra_args else None
         self.is_user_paused = False
 
-        formatted_remote = remote_name if remote_name.endswith(":") else f"{remote_name}:"
+        remote_subpath = str(remote_cfg.get("remote_path") or "").strip().strip("/")
+        base_remote = remote_name if remote_name.endswith(":") else f"{remote_name}:"
+        formatted_remote = f"{base_remote}{remote_subpath}" if remote_subpath else base_remote
         bwlimit = str(remote_cfg.get("bwlimit") or cfg.get("bwlimit", "off"))
         cache_size = str(remote_cfg.get("vfs_cache_max_size") or cfg.get("vfs_cache_max_size", "2G"))
         cache_max_age = str(cfg.get("vfs_cache_max_age") or "24h")

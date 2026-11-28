@@ -30,7 +30,7 @@ fi
 
 # Run PyInstaller
 echo "Running PyInstaller..."
-"$PYTHON_BIN" -m PyInstaller --name ducksdrive --windowed --icon=ducksdrive/assets/icon.svg --add-data "ducksdrive/assets/icon.svg:ducksdrive/assets" --paths . --hidden-import PySide6.QtSvg --noconfirm ducksdrive/__main__.py
+"$PYTHON_BIN" -m PyInstaller --name ducksdrive --windowed --icon=ducksdrive/assets/icon.svg --add-data "ducksdrive/assets/icon.svg:ducksdrive/assets" --paths . --hidden-import PySide6.QtSvg --hidden-import PySide6.QtDBus --noconfirm ducksdrive/__main__.py
 
 # Create AppDir
 echo "Creating AppDir structure..."
@@ -43,7 +43,9 @@ cp -r dist/ducksdrive/* AppDir/usr/bin/
 
 # Copy rclone statically to the AppDir so it runs anywhere
 echo "Downloading rclone static binary for AppImage..."
-curl -O https://downloads.rclone.org/v1.73.5/rclone-v1.73.5-linux-amd64.zip
+RCLONE_SHA256="932cf4b7484de74d82b4875488e0009469fd21f9904673385184520fe11a1bf0"
+curl -fsSLO https://downloads.rclone.org/v1.73.5/rclone-v1.73.5-linux-amd64.zip
+echo "${RCLONE_SHA256}  rclone-v1.73.5-linux-amd64.zip" | sha256sum -c -
 unzip -j rclone-v1.73.5-linux-amd64.zip rclone-v1.73.5-linux-amd64/rclone -d AppDir/usr/bin/
 rm rclone-v1.73.5-linux-amd64.zip
 chmod +x AppDir/usr/bin/rclone

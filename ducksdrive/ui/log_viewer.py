@@ -52,17 +52,48 @@ APP_LOG_FILE = os.path.join(LOG_DIR, "ducksdrive.log")
 MAX_READ_TAIL_BYTES = 512 * 1024  # Read at most the last 512 KB per file to keep UI snappy
 
 _SENSITIVE_KEY_VALUE_RE = re.compile(
-    r"(?i)(\b(?:pass|password|password2|secret_access_key|client_secret|token|access_token|refresh_token|"
+    r"(?i)(\b(?:pass|password|password2|secret_access_key|access_key_id|client_secret|token|access_token|refresh_token|"
     r"--rc-pass|--rc-user|--password-command)\b(?:\s*[:=]\s*|\s+))([^\s,;\"']+)"
 )
 _SENSITIVE_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*(?:Basic|Bearer)\s+)([A-Za-z0-9+/=._-]+)")
+_SENSITIVE_ESCAPED_JSON_RE = re.compile(
+    r'(?i)(\\"(?:access_token|refresh_token|id_token|client_secret|token|password|secret_access_key)\\"\s*:\s*\\")([^\\"]+)(\\")'
+)
+_URL_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/@\s]+:)([^@\s]+)(@)")
+_USER_HOME_RE = re.compile(r"(/home/)([^/\s\"':;,]+)")
 _SENSITIVE_CFG_KEY_RE = re.compile(r"(?i)(pass|secret|token|credential|auth)")
+_RCLONE_LOG_RE = re.compile(r"^rclone-(.+)-(\d+)\.log$")
+
+
+def collect_recent_rclone_logs(
+    log_dir: str,
+    per_remote: int = 3,
+    max_total: int = 12,
+) -> List[str]:
+    """Collects up to `per_remote` newest log files per remote so noisy clouds do not hide others."""
+    groups: dict[str, list[str]] = {}
+    for path in glob.glob(os.path.join(log_dir, "rclone-*.log")):
+        base = os.path.basename(path)
+        m = _RCLONE_LOG_RE.match(base)
+        key = m.group(1) if m else "__other__"
+        groups.setdefault(key, []).append(path)
+
+    selected: list[str] = []
+    for files in groups.values():
+        files.sort(key=lambda p: (os.path.getmtime(p), p), reverse=True)
+        selected.extend(files[: max(1, per_remote)])
+
+    selected.sort(key=lambda p: (os.path.getmtime(p), p), reverse=True)
+    return selected[: max(1, max_total)]
 
 
 def _sanitize_diagnostic_text(text: str) -> str:
-    """Redacts credentials, OAuth tokens, and Basic/Bearer auth headers from diagnostic logs."""
+    """Redacts credentials, OAuth tokens, URL passwords, and local usernames from diagnostic logs."""
     cleaned = _SENSITIVE_HEADER_RE.sub(r"\1******", text)
+    cleaned = _SENSITIVE_ESCAPED_JSON_RE.sub(r"\1******\3", cleaned)
+    cleaned = _URL_CRED_RE.sub(r"\1******\3", cleaned)
     cleaned = _SENSITIVE_KEY_VALUE_RE.sub(r"\1******", cleaned)
+    cleaned = _USER_HOME_RE.sub(r"\1<USER>", cleaned)
     return cleaned
 
 
@@ -136,7 +167,7 @@ def export_diagnostic_bundle(
             cfg = {}
         zf.writestr(
             "config_sanitized.json",
-            json.dumps(_sanitize_config_dict(cfg), indent=2, ensure_ascii=False) + "\n",
+            _sanitize_diagnostic_text(json.dumps(_sanitize_config_dict(cfg), indent=2, ensure_ascii=False) + "\n"),
         )
 
         if target_app_log and os.path.isfile(target_app_log):
@@ -146,12 +177,8 @@ def export_diagnostic_bundle(
             except Exception as exc:
                 zf.writestr("logs/ducksdrive_read_error.txt", str(exc))
 
-        rclone_logs = sorted(
-            glob.glob(os.path.join(target_log_dir, "rclone-*.log")),
-            key=os.path.getmtime,
-            reverse=True,
-        )
-        for log_path in rclone_logs[:8]:
+        rclone_logs = collect_recent_rclone_logs(target_log_dir, per_remote=3, max_total=12)
+        for log_path in rclone_logs:
             if os.path.isfile(log_path):
                 try:
                     content = "".join(_read_tail_lines(log_path))
@@ -347,13 +374,9 @@ class LogViewerDialog(QDialog):
         # 1. Main app log
         self.source_combo.addItem(tr("Log Geral do App (ducksdrive.log)"), APP_LOG_FILE)
 
-        # 2. Per-remote rclone logs
-        rclone_logs = sorted(
-            glob.glob(os.path.join(LOG_DIR, "rclone-*.log")),
-            key=os.path.getmtime,
-            reverse=True,
-        )
-        for log_path in rclone_logs[:8]:
+        # 2. Per-remote rclone logs (grouped per remote so noisy clouds don't hide others)
+        rclone_logs = collect_recent_rclone_logs(LOG_DIR, per_remote=3, max_total=12)
+        for log_path in rclone_logs:
             base = os.path.basename(log_path)
             self.source_combo.addItem(f"Rclone: {base}", log_path)
 

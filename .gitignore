@@ -26,6 +26,7 @@ repo/
 # Linters / tool caches
 .ruff_cache/
 .pytest_cache/
+.mypy_cache/
 
 # Logs, backups and patches
 *.log

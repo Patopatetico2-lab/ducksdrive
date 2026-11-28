@@ -135,6 +135,16 @@ PYEOF
 
 echo "Removing application files and configuration..."
 rm -rf "$INSTALL_DIR" "$BIN_FILE" "$DESKTOP_FILE" "$AUTOSTART_FILE" "$CONFIG_DIR"
+rm -f "$XDG_DATA_HOME/kio/servicemenus/ducksdrive.desktop" "$XDG_DATA_HOME/kservices5/ServiceMenus/ducksdrive.desktop"
+rm -f "$XDG_DATA_HOME/nautilus/scripts/DucksDrive - "*
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR/ducksdrive" ]; then
+    rm -rf "$XDG_RUNTIME_DIR/ducksdrive"
+elif [ -d "/tmp/ducksdrive-$(id -u)" ]; then
+    rm -rf "/tmp/ducksdrive-$(id -u)"
+fi
+if command -v secret-tool >/dev/null 2>&1; then
+    secret-tool clear service ducksdrive user rclone 2>/dev/null || true
+fi
 
 RCLONE_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/rclone"
 RCLONE_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/rclone"

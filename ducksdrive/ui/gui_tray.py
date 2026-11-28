@@ -57,6 +57,7 @@ from ducksdrive.core.rclone_settings import (
     get_remote_config,
     load_config,
     save_last_remote,
+    save_remote_config,
 )
 from ducksdrive.core.rclone_stats import StatsData, fetch_vfs_queue, rc_vfs_refresh, set_rc_bwlimit
 from ducksdrive.ui.new_remote_dialog import NewRemoteDialog
@@ -159,6 +160,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
 
         self.setToolTip(f"{APP_NAME}: {tr('Desconectado')}")
         self._pending_remote_name: Optional[str] = None
+        self._pending_remote_path: str = ""
         self._creation_thread: Optional[RemoteCreationThread] = None
         self._old_creation_threads: list[RemoteCreationThread] = []
         self._settings_dialog: Optional[SettingsDialog] = None
@@ -473,17 +475,41 @@ class RcloneTrayIcon(QSystemTrayIcon):
             QDesktopServices.openUrl(QUrl(web_url))
 
     def _copy_share_link_for_remote(self, remote_name: str) -> None:
-        """Prompts for a file inside the mounted cloud drive and copies its public rclone link."""
+        """Prompts for a file or folder inside the mounted cloud drive and copies its public rclone link."""
         clean_r = remote_name.rstrip(":")
         d = self.daemons.get(clean_r)
         if d is None or not d.is_running():
             return
         mount_abs = os.path.abspath(os.path.expanduser(d.mount_point))
-        chosen, _ = QFileDialog.getOpenFileName(
-            None,
-            tr("Selecionar Arquivo para Link Compartilhável (%s)") % clean_r,
-            mount_abs,
+
+        choice_box = QMessageBox(
+            QMessageBox.Icon.Question,
+            tr("Copiar Link Compartilhável (%s)") % clean_r,
+            tr("Deseja gerar um link público para um arquivo ou uma pasta?"),
+            parent=None,
         )
+        btn_file = choice_box.addButton(tr("Selecionar Arquivo..."), QMessageBox.ButtonRole.AcceptRole)
+        btn_folder = choice_box.addButton(tr("Selecionar Pasta..."), QMessageBox.ButtonRole.ActionRole)
+        btn_cancel = choice_box.addButton(tr("Cancelar"), QMessageBox.ButtonRole.RejectRole)
+        choice_box.setDefaultButton(btn_file)
+        choice_box.setEscapeButton(btn_cancel)
+        choice_box.exec()
+        clicked = choice_box.clickedButton()
+        if clicked is btn_file:
+            chosen, _ = QFileDialog.getOpenFileName(
+                None,
+                tr("Selecionar Arquivo para Link Compartilhável (%s)") % clean_r,
+                mount_abs,
+            )
+        elif clicked is btn_folder:
+            chosen = QFileDialog.getExistingDirectory(
+                None,
+                tr("Selecionar Pasta para Link Compartilhável (%s)") % clean_r,
+                mount_abs,
+            )
+        else:
+            return
+
         if not chosen:
             return
         chosen_abs = os.path.abspath(chosen)
@@ -495,7 +521,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
             QMessageBox.warning(
                 None,
                 tr("Caminho Inválido"),
-                tr("Selecione um arquivo dentro da pasta montada em:\n%s") % mount_abs,
+                tr("Selecione um arquivo ou pasta dentro da unidade montada em:\n%s") % mount_abs,
             )
             return
         rel = os.path.relpath(chosen_abs, mount_abs)
@@ -1066,15 +1092,29 @@ class RcloneTrayIcon(QSystemTrayIcon):
                     self._sync_start_transfers[clean] = stats.transfers_count
                 self._remote_syncing_state[clean] = True
                 self.update_tray_icon("syncing")
-                menu_header = f"{clean} • {tr('Sincronizando...')}"
-                if stats.active_transfers:
-                    t = stats.active_transfers[0]
-                    name = t.get("name", tr("Arquivo"))
-                    pct = max(0, min(100, int(t.get("percentage") or 0)))
-                    tooltip_detail = f"{tr('Transferindo:')} {name} ({pct}%) • {stats.speed_str} • {tr('ETA:')} {stats.eta_str}"
+                syncing_remotes = [r for r, flag in self._remote_syncing_state.items() if flag]
+                if len(syncing_remotes) > 1:
+                    total_files = 0
+                    total_mb_s = 0.0
+                    for sr in syncing_remotes:
+                        st_r = self._remote_latest_stats.get(sr)
+                        if st_r is not None:
+                            total_files += len(st_r.active_transfers) if st_r.active_transfers else max(1, st_r.vfs_queue_count)
+                            total_mb_s += float(st_r.speed_mb_s)
+                    names = ", ".join(syncing_remotes)
+                    menu_header = f"DucksDrive • {tr('%d Nuvens Sincronizando...') % len(syncing_remotes)} ({names})"
+                    tooltip_detail = f"{tr('%d arquivos em andamento') % total_files} • {total_mb_s:.2f} MB/s"
                     self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {tooltip_detail}")
                 else:
-                    self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {stats.status_text}")
+                    menu_header = f"{clean} • {tr('Sincronizando...')}"
+                    if stats.active_transfers:
+                        t = stats.active_transfers[0]
+                        name = t.get("name", tr("Arquivo"))
+                        pct = max(0, min(100, int(t.get("percentage") or 0)))
+                        tooltip_detail = f"{tr('Transferindo:')} {name} ({pct}%) • {stats.speed_str} • {tr('ETA:')} {stats.eta_str}"
+                        self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {tooltip_detail}")
+                    else:
+                        self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {stats.status_text}")
             else:
                 if was_syncing:
                     self._remote_syncing_state[clean] = False
@@ -1097,6 +1137,18 @@ class RcloneTrayIcon(QSystemTrayIcon):
                     elif len(active) == 1:
                         menu_header = f"{clean} • {tr('Conectado')}"
                         self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {stats.status_text}")
+                else:
+                    syncing_remotes = [r for r, flag in self._remote_syncing_state.items() if flag]
+                    if len(syncing_remotes) == 1:
+                        sr = syncing_remotes[0]
+                        st_r = self._remote_latest_stats.get(sr)
+                        menu_header = f"{sr} • {tr('Sincronizando...')}"
+                        if st_r and st_r.active_transfers:
+                            t = st_r.active_transfers[0]
+                            name = t.get("name", tr("Arquivo"))
+                            pct = max(0, min(100, int(t.get("percentage") or 0)))
+                            tooltip_detail = f"{tr('Transferindo:')} {name} ({pct}%) • {st_r.speed_str} • {tr('ETA:')} {st_r.eta_str}"
+                            self._set_status_and_tooltip(menu_header, f"{APP_NAME}: {tooltip_detail}")
         else:
             self._remote_syncing_state[clean] = False
             if not any(self._remote_syncing_state.values()):
@@ -1517,6 +1569,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 return
 
             self._pending_remote_name = name
+            self._pending_remote_path = dialog.get_remote_path()
             if hasattr(self, "_creation_thread") and self._creation_thread is not None:
                 old_t = self._creation_thread
                 for sig, slot in (
@@ -1581,19 +1634,26 @@ class RcloneTrayIcon(QSystemTrayIcon):
 
     def _on_creation_finished(self, success: bool, message: str) -> None:
         """
-        Handles remote creation completion. If successful, automatically initiates
-        silent background FUSE mount after a 1-second delay to ensure config file flush.
+        Handles remote creation completion. If successful, persists optional remote subpath
+        and automatically initiates silent background FUSE mount after a 1-second delay.
         """
         if success:
             self.refresh_remotes()
             logger.info("Remote successfully configured. Starting silent mount for '%s'", self._pending_remote_name)
             if self._pending_remote_name:
                 remote_name = self._pending_remote_name
+                pending_path = getattr(self, "_pending_remote_path", "")
                 self._pending_remote_name = None
+                self._pending_remote_path = ""
+                if pending_path:
+                    save_remote_config(remote_name, {"remote_path": pending_path})
 
                 # Mount the newly configured cloud drive in background without disconnecting others
                 QTimer.singleShot(1000, lambda: self._mount_remote(remote_name))
+            else:
+                self._pending_remote_path = ""
         else:
             self._pending_remote_name = None
+            self._pending_remote_path = ""
             if not getattr(self._creation_thread, "is_cancelled", False):
                 QMessageBox.critical(None, tr("Falha na Configuração"), message)

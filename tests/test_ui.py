@@ -777,12 +777,18 @@ class TestUIRegressions:
         log_dir.mkdir(parents=True)
         app_log = log_dir / "ducksdrive.log"
         app_log.write_text(
-            "2026-11-21 INFO Starting token=TOPSECRET_TOKEN_123\n"
+            "2026-11-21 INFO Starting token=TOPSECRET_TOKEN_123 path=/home/secretuser/CloudDrives/gdrive\n"
+            "2026-11-21 INFO Payload {\\\"access_token\\\":\\\"OAUTH_SECRET_XYZ\\\"}\n"
             "2026-11-21 ERROR Failed Authorization: Basic dXNlcjpzZWNyZXQ=\n",
             encoding="utf-8",
         )
         rclone_log = log_dir / "rclone-gdrive-1234.log"
         rclone_log.write_text("2026/11/21 ERROR : rclone failure password=my_pw\n", encoding="utf-8")
+        # Add 4 newer logs for a noisy second remote and assert gdrive log is still preserved
+        for i in range(4):
+            other = log_dir / f"rclone-onedrive-{2000 + i}.log"
+            other.write_text(f"2026/11/21 INFO : onedrive {i}\n", encoding="utf-8")
+            os.utime(other, (2_000_000_000 + i, 2_000_000_000 + i))
 
         viewer = LogViewerDialog(initial_file=str(app_log), initial_level="error_only")
         assert viewer.level_combo.currentData() == "error_only"
@@ -802,6 +808,100 @@ class TestUIRegressions:
             rc_txt = zf.read("logs/rclone-gdrive-1234.log").decode("utf-8")
             cfg_txt = zf.read("config_sanitized.json").decode("utf-8")
             assert "TOPSECRET_TOKEN_123" not in log_txt
+            assert "OAUTH_SECRET_XYZ" not in log_txt
+            assert "secretuser" not in log_txt
+            assert "/home/<USER>/CloudDrives/gdrive" in log_txt
             assert "dXNlcjpzZWNyZXQ=" not in log_txt
             assert "my_pw" not in rc_txt
             assert "GOCSPX-abc" not in cfg_txt
+
+    def test_new_remote_dialog_remote_path_and_drive_oauth(self, qapp):
+        from ducksdrive.ui.new_remote_dialog import NewRemoteDialog
+
+        dlg = NewRemoteDialog(existing_names=["existing"])
+        # Google Drive optional OAuth credentials
+        drive_idx = dlg.type_combo.findData("drive")
+        dlg.type_combo.setCurrentIndex(drive_idx)
+        dlg.name_input.setText("meu_drive")
+        assert dlg.get_remote_path() == ""
+        _, _, base_params = dlg.get_data()
+        assert base_params == {}
+
+        dlg.drive_client_id_input.setText("123.apps.googleusercontent.com")
+        dlg.drive_client_secret_input.setText("GOCSPX-xyz")
+        _, _, oauth_params = dlg.get_data()
+        assert oauth_params == {"client_id": "123.apps.googleusercontent.com", "client_secret": "GOCSPX-xyz"}
+
+        # S3 bucket path is exposed via get_remote_path without altering get_data()
+        s3_idx = dlg.type_combo.findData("s3")
+        dlg.type_combo.setCurrentIndex(s3_idx)
+        dlg.s3_key_input.setText("ak")
+        dlg.s3_secret_input.setText("sk")
+        dlg.remote_path_input.setText("/prod-bucket/")
+        assert dlg.get_remote_path() == "prod-bucket"
+        _, _, s3_params = dlg.get_data()
+        assert "remote_path" not in s3_params
+        dlg.close()
+
+    def test_remote_settings_dialog_remote_path(self, qapp, monkeypatch):
+        from ducksdrive.ui import remote_settings_dialog
+        from ducksdrive.ui.remote_settings_dialog import RemoteSettingsDialog
+
+        monkeypatch.setattr(remote_settings_dialog, "get_remote_type_fast", lambda _r: "s3")
+        monkeypatch.setattr(remote_settings_dialog, "get_remote_config", lambda _r: {"remote_path": "initial-bucket"})
+        monkeypatch.setattr(remote_settings_dialog, "load_config", lambda: {"theme": "auto"})
+        saved_calls: list[tuple] = []
+        monkeypatch.setattr(
+            remote_settings_dialog,
+            "save_remote_config",
+            lambda r, cfg: saved_calls.append((r, cfg)) or True,
+        )
+
+        dlg = RemoteSettingsDialog("my_r2")
+        assert dlg.remote_path_edit.text() == "initial-bucket"
+        dlg.remote_path_edit.setText("/novo-bucket/sub")
+        dlg._on_save()
+        assert len(saved_calls) == 1
+        assert saved_calls[0][1]["remote_path"] == "novo-bucket/sub"
+
+    def test_status_popup_quota_remote_colon_normalization(self, qapp):
+        from ducksdrive.core.rclone_daemon import RcloneDaemon
+        from ducksdrive.ui.status_popup import StatusPopup
+
+        d = RcloneDaemon(remote_name="gdrive")
+        d.is_running = lambda: True
+        d.current_remote = "gdrive:"
+
+        popup = StatusPopup(daemon=d)
+        popup._quota_remote = "gdrive"
+        popup._on_quota_success(1000, 250)
+        assert popup._last_quota_values == (1000, 250)
+        popup.close()
+
+    def test_tray_multi_mount_sync_status_aggregation_no_flicker(self, qapp):
+        from ducksdrive.core.rclone_daemon import RcloneDaemon
+        from ducksdrive.core.rclone_stats import StatsData
+        from ducksdrive.ui.gui_tray import RcloneTrayIcon
+
+        d1 = RcloneDaemon(remote_name="gdrive")
+        d2 = RcloneDaemon(remote_name="onedrive")
+        d1.is_running = lambda: True
+        d2.is_running = lambda: True
+
+        tray = RcloneTrayIcon(daemon=d1, daemons={"gdrive": d1, "onedrive": d2})
+        tray.update_stats_for_remote(
+            "gdrive",
+            StatsData(is_online=True, speed_mb_s=4.5, active_transfers=[{"name": "a.zip", "percentage": 50}]),
+        )
+        # Second remote idle poll must keep syncing header instead of resetting to connected
+        tray.update_stats_for_remote("onedrive", StatsData(is_online=True))
+        assert "gdrive" in tray.action_status.text()
+
+        # Both actively transferring -> aggregated multi-cloud status without flickering single remote
+        tray.update_stats_for_remote(
+            "onedrive",
+            StatsData(is_online=True, speed_mb_s=3.5, active_transfers=[{"name": "b.zip", "percentage": 20}]),
+        )
+        assert "gdrive" in tray.action_status.text()
+        assert "onedrive" in tray.action_status.text()
+        assert "8.00 MB/s" in tray.toolTip()

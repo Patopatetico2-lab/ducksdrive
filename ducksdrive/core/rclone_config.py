@@ -13,6 +13,7 @@ import gc
 import json
 import logging
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -167,6 +168,8 @@ _SENSITIVE_PARAMS = {
     "password",
     "password2",
     "secret_access_key",
+    "access_key_id",
+    "account",
     "key",
     "token",
     "client_secret",
@@ -175,18 +178,43 @@ _SENSITIVE_PARAMS = {
     "--password-command",
 }
 
+_SENSITIVE_FLAG_SUFFIXES = (
+    "-pass",
+    "-password",
+    "-password2",
+    "-secret",
+    "-secret-access-key",
+    "-access-key-id",
+    "-client-secret",
+    "-token",
+    "-2fa",
+    "-b2-key",
+    "-b2-account",
+    "-password-command",
+)
+
+_URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/@\s]+:)([^@\s]+)(@)")
+
+
+def _is_sensitive_arg(token: str) -> bool:
+    """Returns True if an argument key or CLI flag carries sensitive credentials."""
+    low = token.lower()
+    if low in _SENSITIVE_PARAMS:
+        return True
+    return low.startswith("--") and any(low.endswith(sfx) for sfx in _SENSITIVE_FLAG_SUFFIXES)
+
 
 def mask_command(cmd: List[str]) -> str:
-    """Returns the command line as a string with the value of sensitive `key value` or `key=value` pairs hidden."""
+    """Returns the command line as a string with sensitive values, flags, and URL credentials hidden."""
     masked: List[str] = []
     for i, arg in enumerate(cmd):
-        if i > 0 and cmd[i - 1].lower() in _SENSITIVE_PARAMS:
+        if i > 0 and _is_sensitive_arg(cmd[i - 1]):
             masked.append("******")
-        elif "=" in arg and arg.split("=", 1)[0].lower() in _SENSITIVE_PARAMS:
+        elif "=" in arg and _is_sensitive_arg(arg.split("=", 1)[0]):
             key = arg.split("=", 1)[0]
             masked.append(f"{key}=******")
         else:
-            masked.append(arg)
+            masked.append(_URL_CREDENTIALS_RE.sub(r"\1******\3", arg))
     return " ".join(masked)
 
 
@@ -890,7 +918,18 @@ def create_public_link(remote_name: str, remote_rel_path: str = "", timeout: flo
         return False, tr(str(exc))
 
     clean_rel = remote_rel_path.lstrip("/")
-    target = f"{clean_name}:{clean_rel}" if clean_rel else f"{clean_name}:"
+    remote_subpath = ""
+    try:
+        from ducksdrive.core.rclone_settings import get_remote_config
+
+        remote_subpath = str(get_remote_config(clean_name).get("remote_path") or "").strip().strip("/")
+    except Exception:
+        remote_subpath = ""
+    if remote_subpath and clean_rel:
+        joined_rel = f"{remote_subpath}/{clean_rel}"
+    else:
+        joined_rel = remote_subpath or clean_rel
+    target = f"{clean_name}:{joined_rel}" if joined_rel else f"{clean_name}:"
     cmd = [rclone_bin, "link", target]
     logger.info("Generating shareable link: %s", mask_command(cmd))
     try:

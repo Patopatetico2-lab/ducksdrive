@@ -502,7 +502,11 @@ class RcloneStatsPoller(QThread):
                     for item in stats.active_transfers:
                         if isinstance(item, dict) and "direction" not in item:
                             item["direction"] = direction
-                    if not is_paused and stats.speed_bytes_per_sec < 1024.0:
+                    has_incomplete = any(
+                        isinstance(item, dict) and int(item.get("percentage") or 0) < 99
+                        for item in stats.active_transfers
+                    )
+                    if not is_paused and stats.speed_bytes_per_sec < 1024.0 and has_incomplete:
                         stalled_ticks += 1
                     else:
                         stalled_ticks = 0

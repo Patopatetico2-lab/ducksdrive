@@ -467,3 +467,91 @@ class TestPowerMonitor:
             assert started_calls == [("gdrive", ["--fast-list"], True)]
         finally:
             controller.shutdown()
+
+
+# ============================================================================
+# 9. Context Menus & Full Keyring Encryption Flow Tests
+# ============================================================================
+class TestContextMenusAndKeyringEncryption:
+    def test_keyring_verify_encrypt_decrypt_never_leaks_argv(self, tmp_path, monkeypatch):
+        from ducksdrive.system import keyring_manager
+
+        conf = tmp_path / "rclone.conf"
+        conf.write_text("[gdrive]\ntype = drive\n", encoding="utf-8")
+        monkeypatch.setenv("RCLONE_CONFIG", str(conf))
+        monkeypatch.setattr(keyring_manager, "get_rclone_path", lambda: "/usr/bin/rclone")
+
+        ok_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("ducksdrive.system.keyring_manager.subprocess.run", return_value=ok_proc) as mock_run:
+            ok_enc, _ = keyring_manager.encrypt_rclone_conf("super_secret_pw")
+            assert ok_enc is True
+            assert (tmp_path / "rclone.conf.bak").is_file()
+            called_argv = mock_run.call_args.args[0]
+            called_env = mock_run.call_args.kwargs["env"]
+            assert called_argv == ["/usr/bin/rclone", "config", "encryption", "set"]
+            assert "super_secret_pw" not in " ".join(called_argv)
+            assert called_env["DUCKSDRIVE_RC_PASS"] == "super_secret_pw"
+            assert "RCLONE_PASSWORD_COMMAND" in called_env
+
+            ok_chk, _ = keyring_manager.verify_rclone_conf_password("super_secret_pw")
+            assert ok_chk is True
+            assert mock_run.call_args.args[0] == ["/usr/bin/rclone", "config", "encryption", "check"]
+
+            ok_dec, _ = keyring_manager.decrypt_rclone_conf("super_secret_pw")
+            assert ok_dec is True
+            assert mock_run.call_args.args[0] == ["/usr/bin/rclone", "config", "encryption", "remove"]
+
+    def test_filemanager_context_menus_and_path_resolution(self, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_settings
+        from ducksdrive.system import filemanager_integration
+
+        xdg_data = tmp_path / "share"
+        nautilus_dir = xdg_data / "nautilus"
+        nautilus_dir.mkdir(parents=True)
+        monkeypatch.setenv("XDG_DATA_HOME", str(xdg_data))
+
+        cfg_file = tmp_path / "config.json"
+        monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(cfg_file))
+        monkeypatch.setattr(rclone_settings, "CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(rclone_settings, "_CONFIG_CACHE", None)
+        monkeypatch.setattr(rclone_settings, "_CONFIG_MTIME", None)
+
+        mount_custom = tmp_path / "Mounts" / "WorkDrive"
+        (mount_custom / "Docs").mkdir(parents=True)
+        doc_file = mount_custom / "Docs" / "plan.pdf"
+        doc_file.write_text("ok", encoding="utf-8")
+        rclone_settings.save_remote_config("gdrive_work", {"custom_mount_point": str(mount_custom)})
+
+        assert filemanager_integration.resolve_mount_for_local_path(str(doc_file)) == (
+            "gdrive_work",
+            str(mount_custom),
+            "Docs/plan.pdf",
+        )
+        assert filemanager_integration.resolve_mount_for_local_path("/etc/hosts") is None
+
+        monkeypatch.setattr(
+            rclone_settings,
+            "_resolve_autostart_command",
+            lambda: ("/usr/bin/ducksdrive --autostart", "/usr/bin/ducksdrive", "ducksdrive"),
+        )
+        assert filemanager_integration.install_filemanager_context_menus() is True
+
+        kde_menu = xdg_data / "kio" / "servicemenus" / "ducksdrive.desktop"
+        assert kde_menu.is_file()
+        kde_txt = kde_menu.read_text(encoding="utf-8")
+        assert "/usr/bin/ducksdrive --action copy-link %f" in kde_txt
+        assert "/usr/bin/ducksdrive --action open-web %f" in kde_txt
+
+        nautilus_link = xdg_data / "nautilus" / "scripts" / "DucksDrive - Copiar Link"
+        assert nautilus_link.is_file()
+        assert "--action copy-link" in nautilus_link.read_text(encoding="utf-8")
+
+        with patch("ducksdrive.core.rclone_config.create_public_link", return_value=(True, "https://drive.google.com/x")):
+            with patch("ducksdrive.system.filemanager_integration.copy_text_to_clipboard_cli", return_value=True) as mock_clip:
+                with patch("ducksdrive.system.notifications.notify_info"):
+                    assert filemanager_integration.run_context_action("copy-link", str(doc_file)) == 0
+                    mock_clip.assert_called_once_with("https://drive.google.com/x")
+
+        assert filemanager_integration.remove_filemanager_context_menus() is True
+        assert not kde_menu.exists()
+        assert not nautilus_link.exists()

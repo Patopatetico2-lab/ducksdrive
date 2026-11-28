@@ -962,7 +962,8 @@ class StatusPopup(QWidget):
         elif self.current_remote_name and clean_remote and clean_remote != self.current_remote_name:
             return
 
-        cur_remote = self.current_remote_name or (active_daemon.current_remote if active_daemon else None)
+        cur_remote_raw = self.current_remote_name or (active_daemon.current_remote if active_daemon else None)
+        cur_remote = cur_remote_raw.rstrip(":") if cur_remote_raw else None
         if state in ("stopped", "unmounting", "starting", "error") or cur_remote != self._quota_remote:
             if state in ("stopped", "unmounting", "starting", "error"):
                 self.is_paused = False
@@ -1043,7 +1044,7 @@ class StatusPopup(QWidget):
                 return
         self._detach_quota_worker()
 
-        self._quota_remote = active_daemon.current_remote
+        self._quota_remote = remote_name
         self._quota_worker = QuotaWorkerThread(active_daemon.rc_credentials, remote_name, self)
         self._quota_worker.quota_fetched.connect(self._on_quota_success)
         self._quota_worker.quota_failed.connect(self._on_quota_error)
@@ -1210,10 +1211,12 @@ class StatusPopup(QWidget):
     def _on_quota_success(self, total: int, used: int) -> None:
         if not self.daemon.is_running():
             return
-        if self._quota_remote and self.daemon.current_remote != self._quota_remote:
+        cur_remote_clean = (self.daemon.current_remote or "").rstrip(":")
+        quota_remote_clean = (self._quota_remote or "").rstrip(":")
+        if quota_remote_clean and cur_remote_clean != quota_remote_clean:
             return
         self._last_quota_values = (total, used)
-        clean_remote = (self.daemon.current_remote or "").rstrip(":")
+        clean_remote = cur_remote_clean
         if clean_remote:
             _quota_cache[clean_remote] = (total, used)
         from ducksdrive.core.rclone_stats import format_bytes

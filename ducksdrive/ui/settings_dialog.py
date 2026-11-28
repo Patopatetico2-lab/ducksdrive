@@ -614,13 +614,17 @@ class SettingsDialog(QDialog):
         dialog.activateWindow()
 
     def _on_manage_keyring(self) -> None:
-        """Prompts user to store, update, or clear the rclone configuration password without freezing the GUI."""
+        """Prompts user to validate, store, encrypt rclone.conf, or remove the keyring password cleanly."""
+        from ducksdrive.core.rclone_config import get_rclone_conf_path
         from ducksdrive.system.keyring_manager import (
             clear_rclone_password,
+            decrypt_rclone_conf,
+            encrypt_rclone_conf,
             get_rclone_password,
             is_keyring_available,
             is_rclone_conf_encrypted,
             store_rclone_password,
+            verify_rclone_conf_password,
         )
         from PySide6.QtWidgets import QInputDialog, QLineEdit
 
@@ -633,6 +637,16 @@ class SettingsDialog(QDialog):
             return
 
         self.btn_manage_keyring.setEnabled(False)
+
+        def _after_encrypt(enc_res: Any) -> None:
+            if not self.isVisible():
+                return
+            self.btn_manage_keyring.setEnabled(True)
+            ok_enc, enc_msg = enc_res if isinstance(enc_res, tuple) else (False, tr("Erro desconhecido"))
+            if ok_enc:
+                QMessageBox.information(self, tr("Chaveiro do Sistema"), enc_msg)
+            else:
+                QMessageBox.warning(self, tr("Erro"), enc_msg)
 
         def _after_lookup(existing_pwd: Any) -> None:
             if not self.isVisible():
@@ -654,19 +668,55 @@ class SettingsDialog(QDialog):
                 box.exec()
                 clicked = box.clickedButton()
                 if clicked is btn_delete:
+                    should_decrypt = False
+                    if is_rclone_conf_encrypted():
+                        dec_q = QMessageBox.question(
+                            self,
+                            tr("Descriptografar rclone.conf?"),
+                            tr(
+                                "Seu arquivo rclone.conf está criptografado.\n"
+                                "Deseja remover também a criptografia do arquivo antes de apagar a senha do chaveiro?"
+                            ),
+                            QMessageBox.StandardButton.Yes
+                            | QMessageBox.StandardButton.No
+                            | QMessageBox.StandardButton.Cancel,
+                            QMessageBox.StandardButton.Yes,
+                        )
+                        if dec_q == QMessageBox.StandardButton.Cancel:
+                            return
+                        should_decrypt = (dec_q == QMessageBox.StandardButton.Yes)
+
                     self.btn_manage_keyring.setEnabled(False)
 
-                    def _after_clear(ok_cleared: Any) -> None:
+                    def _do_clear() -> tuple[bool, str]:
+                        if should_decrypt:
+                            ok_dec, dec_msg = decrypt_rclone_conf(str(existing_pwd))
+                            if not ok_dec:
+                                return False, dec_msg
+                        if clear_rclone_password():
+                            return True, tr("Senha removida do chaveiro com sucesso.")
+                        return False, tr("Não foi possível remover a senha do chaveiro.")
+
+                    def _after_clear(res_clear: Any) -> None:
                         if not self.isVisible():
                             return
                         self.btn_manage_keyring.setEnabled(True)
+                        ok_cleared, clear_msg = res_clear if isinstance(res_clear, tuple) else (bool(res_clear), "")
                         if ok_cleared:
                             self.keyring_checkbox.setChecked(False)
-                            QMessageBox.information(self, tr("Chaveiro do Sistema"), tr("Senha removida do chaveiro com sucesso."))
+                            QMessageBox.information(
+                                self,
+                                tr("Chaveiro do Sistema"),
+                                clear_msg or tr("Senha removida do chaveiro com sucesso."),
+                            )
                         else:
-                            QMessageBox.warning(self, tr("Erro"), tr("Não foi possível remover a senha do chaveiro."))
+                            QMessageBox.warning(
+                                self,
+                                tr("Erro"),
+                                clear_msg or tr("Não foi possível remover a senha do chaveiro."),
+                            )
 
-                    self._cache_runner.submit(clear_rclone_password, callback=_after_clear)
+                    self._cache_runner.submit(_do_clear, callback=_after_clear)
                     return
                 elif clicked is not btn_update:
                     return
@@ -680,20 +730,54 @@ class SettingsDialog(QDialog):
             if ok and pwd:
                 self.btn_manage_keyring.setEnabled(False)
 
-                def _store_and_check(secret: str) -> tuple[bool, bool]:
-                    return store_rclone_password(secret), is_rclone_conf_encrypted()
+                def _store_and_check(secret: str) -> tuple[str, str, bool]:
+                    conf_enc = is_rclone_conf_encrypted()
+                    if conf_enc:
+                        ok_val, val_msg = verify_rclone_conf_password(secret)
+                        if not ok_val:
+                            return "invalid", val_msg, True
+                    if store_rclone_password(secret):
+                        return "stored", "", conf_enc
+                    return "error", "", conf_enc
 
                 def _after_store(res: Any) -> None:
                     if not self.isVisible():
                         return
                     self.btn_manage_keyring.setEnabled(True)
-                    stored, is_encrypted = res if isinstance(res, tuple) else (False, False)
-                    if stored:
+                    status_code, detail_msg, is_encrypted = res if isinstance(res, tuple) else ("error", "", False)
+                    if status_code == "invalid":
+                        QMessageBox.warning(self, tr("Senha Inválida"), detail_msg)
+                        return
+                    if status_code == "stored":
+                        self.keyring_checkbox.setChecked(True)
+                        if is_encrypted:
+                            QMessageBox.information(
+                                self,
+                                tr("Chaveiro do Sistema"),
+                                tr("Senha validada e gravada com segurança no chaveiro do sistema!\nO DucksDrive usará '--password-command' automaticamente."),
+                            )
+                            return
+                        has_conf = os.path.isfile(get_rclone_conf_path())
+                        if has_conf:
+                            enc_q = QMessageBox.question(
+                                self,
+                                tr("Criptografar rclone.conf?"),
+                                tr(
+                                    "Senha gravada com segurança no chaveiro do sistema!\n\n"
+                                    "Seu arquivo rclone.conf ainda não está criptografado no disco.\n"
+                                    "Deseja criptografá-lo agora automaticamente usando esta senha?"
+                                ),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.Yes,
+                            )
+                            if enc_q == QMessageBox.StandardButton.Yes:
+                                self.btn_manage_keyring.setEnabled(False)
+                                self._cache_runner.submit(encrypt_rclone_conf, pwd, callback=_after_encrypt)
+                                return
                         msg = tr("Senha gravada com segurança no chaveiro do sistema!\nO DucksDrive usará '--password-command' automaticamente.")
-                        if not is_encrypted:
+                        if has_conf:
                             msg += "\n\n" + tr("Aviso: seu arquivo rclone.conf ainda não está criptografado. Para criptografá-lo no disco, execute 'rclone config' no terminal (opção 's' -> Definir senha).")
                         QMessageBox.information(self, tr("Chaveiro do Sistema"), msg)
-                        self.keyring_checkbox.setChecked(True)
                     else:
                         QMessageBox.warning(self, tr("Erro"), tr("Falha ao gravar a senha no chaveiro do sistema."))
 
@@ -955,8 +1039,13 @@ class SettingsDialog(QDialog):
 
         import subprocess
         import urllib.parse
-        from ducksdrive.system.filemanager_integration import _atomic_write_text, clean_integration
-        from ducksdrive.core.rclone_daemon import unmount_fuse_path, is_path_mounted
+        from ducksdrive.system.filemanager_integration import (
+            _atomic_write_text,
+            clean_integration,
+            remove_filemanager_context_menus,
+        )
+        from ducksdrive.system.keyring_manager import clear_rclone_password, is_keyring_available
+        from ducksdrive.core.rclone_daemon import get_rc_socket_dir, unmount_fuse_path, is_path_mounted
         from ducksdrive.core.rclone_config import get_rclone_conf_path
 
         # 1. Cleanly stop all running daemons first so rclone exits and releases mount points and log files
@@ -1027,6 +1116,7 @@ class SettingsDialog(QDialog):
             except OSError:
                 pass
 
+        custom_uris: list[str] = []
         remotes_cfg = self.config.get("remotes_config")
         if isinstance(remotes_cfg, dict):
             for r_cfg in remotes_cfg.values():
@@ -1036,6 +1126,7 @@ class SettingsDialog(QDialog):
                 if not mp_raw:
                     continue
                 mp = os.path.abspath(os.path.expanduser(mp_raw))
+                custom_uris.append(f"file://{urllib.parse.quote(mp)}")
                 if os.path.isdir(mp) or is_path_mounted(mp):
                     unmount_fuse_path(mp, lazy=True)
                 try:
@@ -1043,7 +1134,7 @@ class SettingsDialog(QDialog):
                 except Exception:
                     pass
 
-        # 3. Remove orphaned GUI bookmarks and .bak files
+        # 3. Remove orphaned GUI bookmarks, context menus, and .bak files
         cloud_drives_uri = f"file://{urllib.parse.quote(os.path.abspath(cloud_drives_base))}"
         legacy_gdrive_uri = f"file://{urllib.parse.quote(os.path.abspath(os.path.expanduser('~/GoogleDrive')))}"
 
@@ -1057,6 +1148,8 @@ class SettingsDialog(QDialog):
                         s = f.read()
                     new_s = re.sub(r'<bookmark[^>]*href="file://[^"]*CloudDrives[^"]*".*?</bookmark>\s*', '', s, flags=re.DOTALL)
                     new_s = re.sub(r'<separator>(?:(?!</separator>).)*?CloudDrives.*?</separator>\s*', '', new_s, flags=re.DOTALL)
+                    for c_uri in custom_uris:
+                        new_s = re.sub(rf'<bookmark[^>]*href="{re.escape(c_uri)}"[^>]*>.*?</bookmark>\s*', '', new_s, flags=re.DOTALL)
                     if new_s != s:
                         _atomic_write_text(p, new_s)
                 except Exception:
@@ -1078,7 +1171,8 @@ class SettingsDialog(QDialog):
                     stripped = line.strip()
                     uri_part = stripped.split(" ", 1)[0] if stripped else ""
                     is_ducksdrive_uri = (
-                        uri_part == cloud_drives_uri
+                        uri_part in custom_uris
+                        or uri_part == cloud_drives_uri
                         or uri_part.startswith(cloud_drives_uri + "/")
                         or uri_part == legacy_gdrive_uri
                     )
@@ -1088,6 +1182,16 @@ class SettingsDialog(QDialog):
                     _atomic_write_text(gtk_bookmarks, "".join(kept))
             except Exception:
                 pass
+
+        try:
+            remove_filemanager_context_menus()
+        except Exception:
+            pass
+        try:
+            if is_keyring_available():
+                clear_rclone_password()
+        except Exception:
+            pass
 
         # 4. Detach and close file logging handlers before deleting app_share_dir
         for log_name in (None, "ducksdrive"):
@@ -1100,8 +1204,11 @@ class SettingsDialog(QDialog):
                     except Exception:
                         pass
 
-        # 5. Remove all application, configuration, and cache files
+        # 5. Remove all application, configuration, socket, and cache files
         try:
+            sock_dir = get_rc_socket_dir()
+            if os.path.isdir(sock_dir):
+                shutil.rmtree(sock_dir, ignore_errors=True)
             if os.path.exists(autostart_file):
                 os.remove(autostart_file)
             if os.path.isdir(config_dir):

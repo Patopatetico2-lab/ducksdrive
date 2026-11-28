@@ -95,6 +95,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 DEFAULT_REMOTE_CONFIG: Dict[str, Any] = {
     "custom_mount_point": "",
     "mount_path": "",
+    "remote_path": "",
     "read_only": False,
     "auto_mount": False,
     "custom_flags": "",

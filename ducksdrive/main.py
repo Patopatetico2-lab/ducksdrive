@@ -41,7 +41,12 @@ from ducksdrive.core.rclone_settings import (
 )
 from ducksdrive.i18n import set_language, tr
 from ducksdrive.core.rclone_stats import RcloneStatsPoller
-from ducksdrive.system.filemanager_integration import integrate_mount, clean_integration
+from ducksdrive.system.filemanager_integration import (
+    clean_integration,
+    install_filemanager_context_menus,
+    integrate_mount,
+    run_context_action,
+)
 from ducksdrive.ui.gui_tray import RcloneTrayIcon, get_app_icon
 from ducksdrive.system.notifications import notify_connection_lost
 from ducksdrive.system.power_monitor import SystemPowerMonitor
@@ -507,8 +512,22 @@ class RcloneAppController(QObject):
         self.app.quit()
 
 
+def _parse_action_args(argv: List[str]) -> Optional[tuple[str, str]]:
+    """Parses `--action <copy-link|open-web> <target_path>` if passed from a file manager menu."""
+    for i, arg in enumerate(argv):
+        if arg == "--action" and i + 2 < len(argv):
+            return argv[i + 1].strip(), argv[i + 2]
+    return None
+
+
 def main() -> None:
     """Main entrypoint function."""
+    action_args = _parse_action_args(sys.argv[1:])
+    if action_args is not None:
+        cfg_action = load_config()
+        set_language(str(cfg_action.get("language") or "pt_BR"))
+        sys.exit(run_context_action(action_args[0], action_args[1]))
+
     is_autostart = "--autostart" in sys.argv[1:]
     qt_argv = ["ducksdrive"] + [arg for arg in sys.argv[1:] if arg != "--autostart"]
     app = QApplication(qt_argv)
@@ -544,8 +563,12 @@ def main() -> None:
         )
         sys.exit(1)
 
-    # Synchronize autostart desktop file once single-instance lock is held
+    # Synchronize autostart desktop file and file-manager context menus once single-instance lock is held
     _sync_autostart(bool(cfg.get("autostart", True)))
+    try:
+        install_filemanager_context_menus()
+    except Exception as exc:
+        logger.debug("Failed to install file manager context menus: %s", exc)
 
     # 2. System Tray Availability Check
     # On --autostart (especially KDE Plasma 6 via systemd-xdg-autostart-generator), plasmashell's
