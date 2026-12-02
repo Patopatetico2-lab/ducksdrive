@@ -28,6 +28,9 @@ if ! "$PYTHON_BIN" -m PyInstaller --version &> /dev/null; then
     "$PYTHON_BIN" -m pip install pyinstaller || pip install --user pyinstaller || pip install --user pyinstaller --break-system-packages
 fi
 
+# Clean previous build artifacts
+rm -rf build dist AppDir
+
 # Run PyInstaller
 echo "Running PyInstaller..."
 "$PYTHON_BIN" -m PyInstaller --name ducksdrive --windowed --icon=ducksdrive/assets/icon.svg --add-data "ducksdrive/assets/icon.svg:ducksdrive/assets" --paths . --hidden-import PySide6.QtSvg --hidden-import PySide6.QtDBus --noconfirm ducksdrive/__main__.py
@@ -35,11 +38,34 @@ echo "Running PyInstaller..."
 # Create AppDir
 echo "Creating AppDir structure..."
 mkdir -p AppDir/usr/bin
+mkdir -p AppDir/usr/lib
 mkdir -p AppDir/usr/share/applications
+mkdir -p AppDir/usr/share/metainfo
 mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
+mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
 
 # Copy PyInstaller output to AppDir
 cp -r dist/ducksdrive/* AppDir/usr/bin/
+
+# Bundle non-excludelist XCB/XKB shared libraries required by Qt's xcb platform plugin
+echo "Bundling Qt XCB/XKB runtime libraries..."
+QXCB_SO="$(find AppDir/usr/bin -name 'libqxcb.so' -print -quit || true)"
+if [ -n "$QXCB_SO" ]; then
+    while IFS= read -r libpath; do
+        [ -f "$libpath" ] || continue
+        libname="$(basename "$libpath")"
+        case "$libname" in
+            libxcb.so.1|libxcb-dri2.so.0|libxcb-dri3.so.0)
+                continue
+                ;;
+            libxkbcommon*.so*|libxcb-*.so*)
+                if [ ! -e "AppDir/usr/bin/_internal/$libname" ] && [ ! -e "AppDir/usr/lib/$libname" ]; then
+                    cp -L "$libpath" "AppDir/usr/lib/$libname"
+                fi
+                ;;
+        esac
+    done < <(LD_LIBRARY_PATH="AppDir/usr/bin/_internal:${LD_LIBRARY_PATH:-}" ldd "$QXCB_SO" | awk '/=> \//{print $3}')
+fi
 
 # Copy rclone statically to the AppDir so it runs anywhere
 echo "Downloading rclone static binary for AppImage..."
@@ -50,12 +76,35 @@ unzip -j rclone-v1.73.5-linux-amd64.zip rclone-v1.73.5-linux-amd64/rclone -d App
 rm rclone-v1.73.5-linux-amd64.zip
 chmod +x AppDir/usr/bin/rclone
 
-# Copy icon
+# Copy icons (scalable SVG + 256x256 PNG for .DirIcon and thumbnails)
 cp ducksdrive/assets/icon.svg AppDir/usr/share/icons/hicolor/scalable/apps/ducksdrive.svg
 cp ducksdrive/assets/icon.svg AppDir/ducksdrive.svg
 
-# Create desktop file
-cat << 'DESKTOP' > AppDir/usr/share/applications/ducksdrive.desktop
+ICON_PNG="AppDir/usr/share/icons/hicolor/256x256/apps/ducksdrive.png"
+if command -v rsvg-convert &> /dev/null; then
+    rsvg-convert -w 256 -h 256 ducksdrive/assets/icon.svg -o "$ICON_PNG"
+else
+    "$PYTHON_BIN" -c "
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication
+import sys
+app = QApplication(sys.argv)
+renderer = QSvgRenderer('ducksdrive/assets/icon.svg')
+img = QImage(256, 256, QImage.Format.Format_ARGB32)
+img.fill(0)
+painter = QPainter(img)
+renderer.render(painter)
+painter.end()
+img.save('$ICON_PNG')
+"
+fi
+cp "$ICON_PNG" AppDir/ducksdrive.png
+cp "$ICON_PNG" AppDir/.DirIcon
+
+# Create RDNS desktop file matching AppStream metainfo
+DESKTOP_ID="com.github.patopatetico2.ducksdrive.desktop"
+cat << 'DESKTOP' > "AppDir/usr/share/applications/${DESKTOP_ID}"
 [Desktop Entry]
 Name=DucksDrive
 Comment=Manage cloud drives with Rclone
@@ -63,11 +112,21 @@ Exec=ducksdrive
 Icon=ducksdrive
 Terminal=false
 Type=Application
-Categories=Network;Utility;
+Categories=Network;FileTransfer;
 StartupNotify=false
 StartupWMClass=ducksdrive
 DESKTOP
-cp AppDir/usr/share/applications/ducksdrive.desktop AppDir/
+cp "AppDir/usr/share/applications/${DESKTOP_ID}" "AppDir/${DESKTOP_ID}"
+
+# Include AppStream metainfo for AppImageHub & desktop integration
+cp packaging/flatpak/com.github.patopatetico2.ducksdrive.metainfo.xml AppDir/usr/share/metainfo/com.github.patopatetico2.ducksdrive.appdata.xml
+
+if command -v desktop-file-validate &> /dev/null; then
+    desktop-file-validate "AppDir/${DESKTOP_ID}"
+fi
+if command -v appstreamcli &> /dev/null; then
+    appstreamcli validate-tree AppDir
+fi
 
 # Create AppRun
 cat << 'APPRUN' > AppDir/AppRun
@@ -79,13 +138,13 @@ exec "${HERE}/usr/bin/ducksdrive" "$@"
 APPRUN
 chmod +x AppDir/AppRun
 
-# Download appimagetool
+# Download modern appimagetool (uses type2-runtime without host libfuse2 dependency)
 echo "Downloading appimagetool..."
-curl -L -O https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+curl -fsSLO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x appimagetool-x86_64.AppImage
 
 # Build AppImage
 echo "Building AppImage..."
-./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir DucksDrive-x86_64.AppImage
+ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir DucksDrive-x86_64.AppImage
 
 echo "=== Done! AppImage created as DucksDrive-x86_64.AppImage ==="

@@ -19,7 +19,12 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fuse libfuse2 desktop-file-utils curl unzip
+          sudo apt-get install -y \
+            fuse libfuse2 desktop-file-utils appstream librsvg2-bin curl unzip xvfb \
+            libxkbcommon-x11-0 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-util1 libegl1 libgl1 libdbus-1-3
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -31,65 +36,31 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller "PySide6>=6.6,<7"
 
-      - name: Build with PyInstaller
-        run: |
-          pyinstaller --name ducksdrive --windowed --icon=ducksdrive/assets/icon.svg --add-data "ducksdrive/assets/icon.svg:ducksdrive/assets" --paths . --hidden-import PySide6.QtSvg --hidden-import PySide6.QtDBus --noconfirm ducksdrive/__main__.py
-
-      - name: Create AppDir Structure
-        run: |
-          mkdir -p AppDir/usr/bin
-          mkdir -p AppDir/usr/share/applications
-          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
-          
-          # Copy PyInstaller binary output
-          cp -r dist/ducksdrive/* AppDir/usr/bin/
-
-          # Download and bundle rclone
-          RCLONE_SHA256="932cf4b7484de74d82b4875488e0009469fd21f9904673385184520fe11a1bf0"
-          curl -fsSLO https://downloads.rclone.org/v1.73.5/rclone-v1.73.5-linux-amd64.zip
-          echo "${RCLONE_SHA256}  rclone-v1.73.5-linux-amd64.zip" | sha256sum -c -
-          unzip -j rclone-v1.73.5-linux-amd64.zip rclone-v1.73.5-linux-amd64/rclone -d AppDir/usr/bin/
-          rm rclone-v1.73.5-linux-amd64.zip
-          chmod +x AppDir/usr/bin/rclone
-
-          # Copy icon
-          cp ducksdrive/assets/icon.svg AppDir/usr/share/icons/hicolor/scalable/apps/ducksdrive.svg
-          cp ducksdrive/assets/icon.svg AppDir/ducksdrive.svg
-
-          # Create desktop file
-          cat << 'DESKTOP' > AppDir/usr/share/applications/ducksdrive.desktop
-          [Desktop Entry]
-          Name=DucksDrive
-          Comment=Manage cloud drives with Rclone
-          Exec=ducksdrive
-          Icon=ducksdrive
-          Terminal=false
-          Type=Application
-          Categories=Network;Utility;
-          StartupNotify=false
-          StartupWMClass=ducksdrive
-          DESKTOP
-          
-          cp AppDir/usr/share/applications/ducksdrive.desktop AppDir/ducksdrive.desktop
-          
-          # Create AppRun script with LD_LIBRARY_PATH
-          cat << 'APPRUN' > AppDir/AppRun
-          #!/bin/bash
-          HERE="$(dirname "$(readlink -f "${0}")")"
-          export PATH="${HERE}/usr/bin:${PATH}"
-          export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH:-}"
-          exec "${HERE}/usr/bin/ducksdrive" "$@"
-          APPRUN
-          chmod +x AppDir/AppRun
-
-      - name: Download and Setup appimagetool
-        run: |
-          curl -L -O https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x appimagetool-x86_64.AppImage
-
       - name: Build AppImage
         run: |
-          ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir DucksDrive-x86_64.AppImage
+          bash packaging/build_appimage.sh
+
+      - name: Verify AppImage Launch in Headless X11
+        run: |
+          rm -rf squashfs-root
+          ./DucksDrive-x86_64.AppImage --appimage-extract
+          QXCB_SO="$(find squashfs-root/usr/bin -name 'libqxcb.so' -print -quit)"
+          echo "Checking shared libraries for $QXCB_SO"
+          LD_LIBRARY_PATH="squashfs-root/usr/lib:squashfs-root/usr/bin/_internal" ldd "$QXCB_SO"
+          if LD_LIBRARY_PATH="squashfs-root/usr/lib:squashfs-root/usr/bin/_internal" ldd "$QXCB_SO" | grep -q "not found"; then
+            echo "ERROR: Missing shared library for libqxcb.so"
+            exit 1
+          fi
+          TEST_HOME="$(mktemp -d)"
+          set +e
+          xvfb-run -a -s "-screen 0 800x600x24" timeout 12s env HOME="$TEST_HOME" APPIMAGE=1 QT_QPA_PLATFORM=xcb squashfs-root/AppRun
+          RC=$?
+          set -e
+          rm -rf squashfs-root "$TEST_HOME"
+          if [ "$RC" -ne 124 ]; then
+            echo "ERROR: AppImage exited early with code $RC instead of staying running"
+            exit 1
+          fi
 
       - name: Upload AppImage Artifact
         uses: actions/upload-artifact@v4
