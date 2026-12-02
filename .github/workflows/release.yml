@@ -53,7 +53,7 @@ jobs:
           fi
           TEST_HOME="$(mktemp -d)"
           set +e
-          xvfb-run -a -s "-screen 0 800x600x24" timeout 12s env HOME="$TEST_HOME" APPIMAGE=1 QT_QPA_PLATFORM=xcb squashfs-root/AppRun
+          xvfb-run -a -s "-screen 0 800x600x24" timeout -k 5s 12s env HOME="$TEST_HOME" APPIMAGE=1 QT_QPA_PLATFORM=xcb squashfs-root/AppRun
           RC=$?
           set -e
           rm -rf squashfs-root "$TEST_HOME"

@@ -24,7 +24,7 @@ from logging.handlers import RotatingFileHandler
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import QObject, Slot, QTimer, QLockFile
-from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QMessageBox, QSystemTrayIcon
 
 from ducksdrive.core.rclone_config import TaskRunner, get_clean_env
 from ducksdrive.core.rclone_daemon import RcloneDaemon, is_path_mounted
@@ -262,7 +262,7 @@ class RcloneAppController(QObject):
             self.tray.show()
         else:
             self.tray.show_window_mode()
-            self._show_gnome_tray_tip()
+            QTimer.singleShot(0, self._show_gnome_tray_tip)
 
         # Check for updates in background (non-blocking)
         try:
@@ -503,6 +503,10 @@ class RcloneAppController(QObject):
             return
         self._is_shutting_down = True
         logger.info("Shutting down application...")
+        for widget in list(QApplication.topLevelWidgets()):
+            if isinstance(widget, QDialog):
+                widget.reject()
+            widget.close()
         for clean in list(self.stats_pollers.keys()):
             self._stop_poller_for(clean, wait=True)
         for d in list(self.daemons.values()):
@@ -510,6 +514,7 @@ class RcloneAppController(QObject):
                 d.stop()
         self._cleanup_threads()
         self.app.quit()
+        QTimer.singleShot(0, self.app.quit)
 
 
 def _parse_action_args(argv: List[str]) -> Optional[tuple[str, str]]:
