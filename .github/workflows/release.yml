@@ -115,20 +115,21 @@ jobs:
   build-flatpak:
     name: Build Flatpak (.flatpak)
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
-      options: --privileged
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Flatpak Builder
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: ducksdrive.flatpak
-          manifest-path: packaging/flatpak/com.github.patopatetico2.ducksdrive.yml
-          run-tests: false
-          upload-artifact: false
+      - name: Install Flatpak Builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder elfutils
+
+      - name: Build Flatpak Bundle
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo flatpak_app packaging/flatpak/com.github.patopatetico2.ducksdrive.yml
+          flatpak build-bundle repo ducksdrive.flatpak com.github.patopatetico2.ducksdrive
 
       - name: Upload Flatpak Artifact
         uses: actions/upload-artifact@v4
