@@ -128,8 +128,8 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo flatpak_app packaging/flatpak/com.github.patopatetico2.ducksdrive.yml
-          flatpak build-bundle repo ducksdrive.flatpak com.github.patopatetico2.ducksdrive
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo flatpak_app packaging/flatpak/io.github.patopatetico2_lab.ducksdrive.yml
+          flatpak build-bundle repo ducksdrive.flatpak io.github.patopatetico2_lab.ducksdrive
 
       - name: Upload Flatpak Artifact
         uses: actions/upload-artifact@v4

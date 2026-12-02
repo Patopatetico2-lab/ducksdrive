@@ -416,7 +416,7 @@ class TestReleaseConsistency:
         m_deb = re.search(r'^PKG_VER="([^"]+)"', deb_text, re.MULTILINE)
         assert m_deb is not None and m_deb.group(1) == __version__
 
-        meta_tree = ET.parse(root / "packaging" / "flatpak" / "com.github.patopatetico2.ducksdrive.metainfo.xml")
+        meta_tree = ET.parse(root / "packaging" / "flatpak" / "io.github.patopatetico2_lab.ducksdrive.metainfo.xml")
         first_rel = meta_tree.getroot().find("./releases/release")
         assert first_rel is not None and first_rel.get("version") == __version__
 

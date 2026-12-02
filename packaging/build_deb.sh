@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PKG_NAME="ducksdrive"
-PKG_VER="1.1.3"
+PKG_VER="1.1.4"
 PKG_REL="1"
 DEB_FILE="${PKG_NAME}_${PKG_VER}-${PKG_REL}_all.deb"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -103,7 +103,7 @@ cp "$ICON_PNG" AppDir/ducksdrive.png
 cp "$ICON_PNG" AppDir/.DirIcon
 
 # Create RDNS desktop file matching AppStream metainfo
-DESKTOP_ID="com.github.patopatetico2.ducksdrive.desktop"
+DESKTOP_ID="io.github.patopatetico2_lab.ducksdrive.desktop"
 cat << 'DESKTOP' > "AppDir/usr/share/applications/${DESKTOP_ID}"
 [Desktop Entry]
 Name=DucksDrive
@@ -121,11 +121,11 @@ cp "AppDir/usr/share/applications/${DESKTOP_ID}" "AppDir/${DESKTOP_ID}"
 # Include AppStream metainfo compatible with both AppStream 0.15 (Ubuntu 22.04) and 1.0+
 "$PYTHON_BIN" -c '
 import re
-with open("packaging/flatpak/com.github.patopatetico2.ducksdrive.metainfo.xml", encoding="utf-8") as f:
+with open("packaging/flatpak/io.github.patopatetico2_lab.ducksdrive.metainfo.xml", encoding="utf-8") as f:
     xml = f.read()
 xml = re.sub(r"<developer[^>]*>\s*<name>(.*?)</name>\s*</developer>", r"<developer_name>\1</developer_name>", xml, flags=re.S)
 xml = re.sub(r"\s*<url type=\"vcs-browser\">.*?</url>\n?", "\n", xml)
-with open("AppDir/usr/share/metainfo/com.github.patopatetico2.ducksdrive.appdata.xml", "w", encoding="utf-8") as f:
+with open("AppDir/usr/share/metainfo/io.github.patopatetico2_lab.ducksdrive.appdata.xml", "w", encoding="utf-8") as f:
     f.write(xml)
 '
 

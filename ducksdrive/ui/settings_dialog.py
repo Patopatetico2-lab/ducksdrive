@@ -997,7 +997,7 @@ class SettingsDialog(QDialog):
     def _on_uninstall(self) -> None:
         """Asks for confirmation, stops active mounts, removes all app/rclone configs, caches, shortcuts, and quits."""
         if os.path.exists("/.flatpak-info"):
-            cmd_uninstall = "flatpak uninstall --delete-data com.github.patopatetico2.ducksdrive"
+            cmd_uninstall = "flatpak uninstall --delete-data io.github.patopatetico2_lab.ducksdrive"
             box = QMessageBox(
                 QMessageBox.Icon.Information,
                 tr("Desinstalar DucksDrive"),

@@ -232,7 +232,7 @@ O botão **Desinstalar** na tela de configurações do app desmonta as nuvens, l
 |---|---|
 | pacman / makepkg | `sudo pacman -R ducksdrive` |
 | .deb | `sudo apt remove ducksdrive` |
-| Flatpak | `flatpak uninstall --delete-data com.github.patopatetico2.ducksdrive` |
+| Flatpak | `flatpak uninstall --delete-data io.github.patopatetico2_lab.ducksdrive` |
 | Script `install.sh` | `./uninstall.sh` na pasta do projeto |
 | AppImage | o próprio botão **Desinstalar** já apaga o arquivo `.AppImage` |
 

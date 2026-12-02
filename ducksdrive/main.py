@@ -540,7 +540,7 @@ def main() -> None:
     app.setApplicationDisplayName("DucksDrive")
     app.setDesktopFileName(
         os.environ.get("FLATPAK_ID")
-        or ("com.github.patopatetico2.ducksdrive" if os.environ.get("APPIMAGE") else "ducksdrive")
+        or ("io.github.patopatetico2_lab.ducksdrive" if os.environ.get("APPIMAGE") else "ducksdrive")
     )
     app.setWindowIcon(get_app_icon())
     app.setQuitOnLastWindowClosed(False)

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=DucksDrive
+Comment=Manage cloud drives with Rclone
+Comment[pt]=Gerencie nuvens e unidades remotas com Rclone
+Comment[pt_BR]=Gerencie nuvens e unidades remotas com Rclone
+Exec=ducksdrive
+Icon=io.github.patopatetico2_lab.ducksdrive
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;
+StartupNotify=false
+StartupWMClass=ducksdrive

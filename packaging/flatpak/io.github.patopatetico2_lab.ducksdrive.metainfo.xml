@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.github.patopatetico2.ducksdrive</id>
+  <id>io.github.patopatetico2_lab.ducksdrive</id>
   <name>DucksDrive</name>
   <summary>Lightweight Linux system tray client for Rclone FUSE mounts</summary>
   <summary xml:lang="pt">Cliente leve de bandeja do sistema para montagens FUSE do Rclone no Linux</summary>
@@ -9,7 +9,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
 
-  <developer id="io.github.patopatetico2">
+  <developer id="io.github.patopatetico2_lab">
     <name>Patopatetico2-lab</name>
   </developer>
 
@@ -33,7 +33,7 @@
     </ul>
   </description>
 
-  <launchable type="desktop-id">com.github.patopatetico2.ducksdrive.desktop</launchable>
+  <launchable type="desktop-id">io.github.patopatetico2_lab.ducksdrive.desktop</launchable>
 
   <url type="homepage">https://patopatetico2-lab.github.io/ducksdrive/</url>
   <url type="bugtracker">https://github.com/Patopatetico2-lab/ducksdrive/issues</url>
@@ -41,7 +41,6 @@
 
   <categories>
     <category>Network</category>
-    <category>Utility</category>
     <category>FileTools</category>
   </categories>
 
@@ -60,24 +59,24 @@
     <screenshot type="default">
       <caption>Floating transfer panel actively syncing files</caption>
       <caption xml:lang="pt_BR">Painel flutuante sincronizando arquivos em tempo real</caption>
-      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/main/docs/assets/status-popup-active.png</image>
+      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/v1.1.4/docs/assets/status-popup-active.png</image>
     </screenshot>
     <screenshot>
       <caption>Floating status panel when connected and idle</caption>
       <caption xml:lang="pt_BR">Painel de status conectado e ocioso</caption>
-      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/main/docs/assets/status-popup-idle.png</image>
+      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/v1.1.4/docs/assets/status-popup-idle.png</image>
     </screenshot>
     <screenshot>
       <caption>Performance, VFS SSD cache, and system settings dialog</caption>
       <caption xml:lang="pt_BR">Janela de configurações de desempenho, cache SSD VFS e sistema</caption>
-      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/main/docs/assets/settings-dialog.png</image>
+      <image>https://raw.githubusercontent.com/Patopatetico2-lab/ducksdrive/v1.1.4/docs/assets/settings-dialog.png</image>
     </screenshot>
   </screenshots>
 
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="1.1.3" date="2026-12-01">
+    <release version="1.1.4" date="2026-12-01">
       <description>
         <p>Multi-cloud stability, end-to-end encryption, native desktop polish, and bucket/subpath mounting: per-remote bucket/subfolder mount path for S3/R2/B2/SMB/SFTP/WebDAV, optional Google Drive OAuth Client ID/Secret in new cloud wizard with non-blocking updates, full rclone.conf password validation and one-click encryption/decryption in GUI, native KDE Dolphin &amp; GNOME Nautilus context menu actions (Copy Shareable Link for files &amp; folders / Open on Web), QtDBus bundled in AppImage &amp; .deb for sleep/wake reconnect, aggregated multi-mount sync indicator, false-positive API throttling fix at 99-100%, per-remote log collection and stronger diagnostic sanitization.</p>
       </description>

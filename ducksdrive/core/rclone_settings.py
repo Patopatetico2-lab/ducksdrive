@@ -577,7 +577,7 @@ def _resolve_autostart_command() -> tuple[str, str, str]:
     install_root = get_install_root()
 
     if is_flatpak:
-        flatpak_id = os.environ.get("FLATPAK_ID") or "com.github.patopatetico2.ducksdrive"
+        flatpak_id = os.environ.get("FLATPAK_ID") or "io.github.patopatetico2_lab.ducksdrive"
         return f"flatpak run {flatpak_id} --autostart", "flatpak", flatpak_id
 
     if appimage_path and os.path.isfile(appimage_path):
