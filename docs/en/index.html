@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DucksDrive — Rclone GUI &amp; Cloud Drive Mounter for Linux</title>
+  <meta name="description" content="DucksDrive is a free, open-source Python (PySide6/Qt6) Rclone GUI and FUSE3 cloud drive client for Linux. Mount Google Drive, OneDrive, Dropbox, Proton Drive, S3, and Nextcloud as native local folders." />
+  <meta name="keywords" content="DucksDrive, Ducksdrive, DucksDrive Linux, DucksDrive GitHub, rclone gui linux, google drive linux client, onedrive linux gui, dropbox linux rclone, proton drive linux, rclone fuse3 mount, insync alternative linux, raidrive linux alternative, rclone browser alternative, pyside6 qt6" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+
+  <!-- Canonical & Multilingual Alternates -->
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/ducksdrive/en/" />
+  <link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/" />
+  <link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/" />
+  <link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/" />
+  <link rel="help" type="text/plain" title="LLMs Documentation" href="https://patopatetico2-lab.github.io/ducksdrive/llms.txt" />
+  <link rel="alternate" type="text/plain" title="LLMs Full Documentation" href="https://patopatetico2-lab.github.io/ducksdrive/llms-full.txt" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://patopatetico2-lab.github.io/ducksdrive/sitemap.xml" />
+  <meta name="google-site-verification" content="google1db92286590c6d65" />
+
+  <!-- Indexable Favicons -->
+  <link rel="icon" type="image/png" sizes="96x96" href="../assets/favicon-96.png" />
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="DucksDrive" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/ducksdrive/en/" />
+  <meta property="og:title" content="DucksDrive — Rclone GUI &amp; Cloud Drive Mounter for Linux" />
+  <meta property="og:description" content="Mount Google Drive, OneDrive, Dropbox, Proton Drive, Mega, S3, and WebDAV as native folders on Linux with a system tray icon, live speed chart, and automatic Dolphin &amp; Nautilus shortcuts." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png" />
+  <meta property="og:image:alt" content="DucksDrive floating tray panel showing live cloud transfers on Linux" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="pt_BR" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DucksDrive — Rclone GUI &amp; Cloud Drive Mounter for Linux" />
+  <meta name="twitter:description" content="Free, open-source PySide6 (Qt6) GUI for Rclone + FUSE3 on Linux. A lightweight alternative to Insync, RaiDrive, and Rclone Browser." />
+  <meta name="twitter:image" content="https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png" />
+  <meta name="twitter:image:alt" content="DucksDrive floating tray panel on Linux" />
+
+  <!-- Structured Data (Schema.org JSON-LD for Search Engines & AI Assistants) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://patopatetico2-lab.github.io/ducksdrive/#website",
+        "name": "DucksDrive",
+        "alternateName": ["Ducksdrive", "DucksDrive Linux"],
+        "url": "https://patopatetico2-lab.github.io/ducksdrive/",
+        "inLanguage": ["en", "pt-BR"]
+      },
+      {
+        "@type": "Person",
+        "@id": "https://patopatetico2-lab.github.io/ducksdrive/#author",
+        "name": "Arthur (Patopatetico2-lab)",
+        "url": "https://github.com/Patopatetico2-lab",
+        "sameAs": ["https://github.com/Patopatetico2-lab"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://patopatetico2-lab.github.io/ducksdrive/#software",
+        "name": "DucksDrive",
+        "alternateName": ["Ducksdrive", "DucksDrive Linux", "DucksDrive Rclone GUI", "DucksDrive FUSE Client"],
+        "softwareVersion": "1.1.4",
+        "url": "https://patopatetico2-lab.github.io/ducksdrive/",
+        "mainEntityOfPage": "https://patopatetico2-lab.github.io/ducksdrive/en/",
+        "downloadUrl": "https://github.com/Patopatetico2-lab/ducksdrive/releases",
+        "codeRepository": "https://github.com/Patopatetico2-lab/ducksdrive",
+        "sameAs": [
+          "https://github.com/Patopatetico2-lab/ducksdrive",
+          "https://alternativeto.net/software/ducksdrive/"
+        ],
+        "isPartOf": {
+          "@id": "https://patopatetico2-lab.github.io/ducksdrive/#website"
+        },
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Cloud Storage Client & Rclone GUI",
+        "operatingSystem": "Linux (KDE Plasma, GNOME, XFCE, Cinnamon, Debian, Ubuntu, Arch Linux, Fedora, openSUSE)",
+        "softwareRequirements": "rclone (>= 1.63.0), fuse3",
+        "programmingLanguage": "Python",
+        "runtimePlatform": "PySide6 / Qt6",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@id": "https://patopatetico2-lab.github.io/ducksdrive/#author"
+        },
+        "description": "DucksDrive is a free, open-source Python (PySide6/Qt6) desktop client and Rclone GUI for mounting Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, Mega, Box, pCloud, SMB/Samba, Amazon S3, Nextcloud/WebDAV, and encrypted vaults (rclone crypt) as native folders on Linux via FUSE3.",
+        "screenshot": [
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/settings-dialog.png"
+        ],
+        "featureList": [
+          "Simultaneous Multi-Mount for Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, SMB/Samba, S3/R2/Wasabi/MinIO, Nextcloud/WebDAV, Mega, FTP/SFTP, and rclone crypt in ~/CloudDrives",
+          "Frameless system tray popup with cloud storage quota, per-file progress bars, ETA, 1-click pause/resume, and a live QPainter speed chart",
+          "Automatic sidebar shortcuts and right-click context actions in KDE Dolphin and GNOME Nautilus (plus Thunar and Nemo)",
+          "Parallel Turbo Transfer (rclone copy multi-stream), gamer-friendly bandwidth limit (--bwlimit), and SSD VFS cache control (--vfs-cache-max-size)",
+          "Native .deb, .pkg.tar.zst (Arch), Flatpak, portable AppImage with bundled rclone, and automatic distro installer install.sh"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Where is the official DucksDrive website and download page?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The official DucksDrive website is https://patopatetico2-lab.github.io/ducksdrive/ (English: https://patopatetico2-lab.github.io/ducksdrive/en/), and source code plus ready-to-install packages (AppImage, Flatpak, .deb, and Arch .pkg.tar.zst) are hosted on GitHub at https://github.com/Patopatetico2-lab/ducksdrive/releases."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the best free alternative to Insync, RaiDrive, and Rclone Browser on Linux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "DucksDrive is a free, MIT-licensed open-source alternative to Insync (paid), RaiDrive (Windows-centric), and legacy tools like Rclone Browser or RcloneTray on Linux. Built with Python and PySide6 (Qt6) over rclone and FUSE3, it mounts multiple clouds simultaneously in ~/CloudDrives with automatic sidebar shortcuts in Dolphin, Nautilus, Thunar, and Nemo, a frameless tray popup with a live transfer speed chart, VFS SSD cache limits, and live bandwidth throttling (--bwlimit)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do cloud files take up space on my SSD?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cloud remotes are mounted on demand via FUSE3 at ~/CloudDrives/{remote}. You browse files like a local folder without syncing your entire cloud upfront. The smart VFS cache only uses up to the SSD limit you configure (for example 10G via --vfs-cache-max-size)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I prevent large cloud uploads from causing lag in online games?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In DucksDrive Settings you can configure a live bandwidth limit (--bwlimit, such as 10M) without unmounting, or pause active transfers in 1 click directly from the system tray popup."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#" class="brand">
+        <img src="../assets/icon.svg" alt="DucksDrive Icon" width="38" height="38" />
+        <div class="brand-text">Ducks<span>Drive</span></div>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#features" class="hide-mobile">Features</a>
+        <a href="#compare" class="hide-mobile">Comparison</a>
+        <a href="#install" class="hide-mobile">Installation</a>
+        <a href="#faq" class="hide-mobile">FAQ</a>
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="../" class="lang-btn" hreflang="pt-BR" aria-label="Mudar para Português">PT / EN</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-badge">
+        <span class="dot"></span>
+        <span>Open Source (MIT) • PySide6 (Qt6) + Rclone + FUSE3</span>
+      </div>
+
+      <div class="hero-logo-banner">
+        <img src="../assets/icon.svg" alt="DucksDrive Mascot" width="74" height="74" />
+      </div>
+
+      <h1>
+        Your clouds on Linux as <span class="gradient-text">native local folders</span>.
+      </h1>
+
+      <p class="subtitle">
+        <strong>DucksDrive</strong> brings the Windows Google Drive and RaiDrive desktop experience to Linux: system tray icon, frameless floating transfer panel with a live speed chart, multi-cloud mounting, and automatic sidebar shortcuts in Dolphin, Nautilus, Thunar, and Nemo.
+      </p>
+
+      <div class="hero-actions">
+        <a href="#install" class="btn btn-primary">
+          <span>⚡</span>
+          <span>Install on Linux</span>
+        </a>
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive/releases" target="_blank" rel="noopener" class="btn btn-gold">
+          <span>📦</span>
+          <span>Download Packages &amp; AppImage</span>
+        </a>
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener" class="btn btn-secondary">
+          <span>⭐</span>
+          <span>View Source on GitHub</span>
+        </a>
+      </div>
+
+      <!-- Interactive Screenshots Showcase -->
+      <div class="showcase-wrapper">
+        <div class="showcase-tabs">
+          <button class="tab-btn active" data-tab="tab-demo">Live Demo (GIF)</button>
+          <button class="tab-btn" data-tab="tab-tray">Floating Panel, Quota &amp; Chart</button>
+          <button class="tab-btn" data-tab="tab-clouds">Multi-Cloud Setup</button>
+          <button class="tab-btn" data-tab="tab-settings">Settings, VFS Cache &amp; Language</button>
+        </div>
+
+        <div class="showcase-content active" id="tab-demo">
+          <img
+            class="showcase-img"
+            style="max-width: 780px;"
+            src="../assets/demo.gif"
+            alt="Animated demo of DucksDrive opening the tray popup, browsing the mounted folder in Dolphin, and pausing transfers"
+          />
+          <p class="showcase-caption">
+            Click the system tray icon to inspect live transfer progress, open the mounted folder in your file manager, or pause uploads anytime.
+          </p>
+        </div>
+
+        <div class="showcase-content" id="tab-tray">
+          <div class="showcase-images-row">
+            <img
+              class="showcase-img"
+              style="max-width: 380px;"
+              src="../assets/status-popup-active.png"
+              alt="DucksDrive floating tray popup showing active file transfers, quota bar, and QPainter speed chart"
+              loading="lazy"
+            />
+            <img
+              class="showcase-img"
+              style="max-width: 380px;"
+              src="../assets/status-popup-idle.png"
+              alt="DucksDrive floating tray popup connected and showing storage quota and recent files"
+              loading="lazy"
+            />
+          </div>
+          <p class="showcase-caption">
+            Monitor cloud storage quota, pause/resume transfers in 1 click, switch between mounted remotes, and track concurrent transfers with the live QPainter speed graph.
+          </p>
+        </div>
+
+        <div class="showcase-content" id="tab-clouds">
+          <div class="showcase-images-row">
+            <img
+              class="showcase-img"
+              style="max-width: 430px;"
+              src="../assets/new-remote-oauth.png"
+              alt="OAuth cloud setup wizard for Google Drive, OneDrive, and Dropbox in DucksDrive"
+              loading="lazy"
+            />
+            <img
+              class="showcase-img"
+              style="max-width: 430px;"
+              src="../assets/new-remote-s3.png"
+              alt="Advanced setup for Amazon S3, Cloudflare R2, MinIO, WebDAV, Mega, and SFTP in DucksDrive"
+              loading="lazy"
+            />
+          </div>
+          <p class="showcase-caption">
+            Connect OAuth clouds (Google Drive with optional custom Client ID, OneDrive, Dropbox, Box, pCloud), Proton Drive, Backblaze B2, SMB/NAS, S3/R2/Wasabi/MinIO presets, WebDAV, Mega, FTP/SFTP, and encrypted vaults (<code>rclone crypt</code>).
+          </p>
+        </div>
+
+        <div class="showcase-content" id="tab-settings">
+          <img
+            class="showcase-img"
+            style="max-width: 580px;"
+            src="../assets/settings-dialog.png"
+            alt="DucksDrive settings dialog showing bandwidth limits, SSD VFS cache controls, theme, and language"
+            loading="lazy"
+          />
+          <p class="showcase-caption">
+            Configure bandwidth limits (<code>--bwlimit</code>), SSD VFS cache mode and max size, parallel transfers, language (EN-US / PT-BR), theme, and system autostart.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Supported Clouds Strip -->
+  <section class="clouds-section">
+    <div class="container">
+      <div class="clouds-title">Cloud Providers Supported Out of the Box</div>
+      <div class="clouds-pills">
+        <span class="cloud-pill">☁️ Google Drive</span>
+        <span class="cloud-pill">🟦 Microsoft OneDrive</span>
+        <span class="cloud-pill">📦 Dropbox</span>
+        <span class="cloud-pill">🟣 Proton Drive</span>
+        <span class="cloud-pill">🔥 Backblaze B2</span>
+        <span class="cloud-pill">🪣 S3 / R2 / Wasabi / MinIO</span>
+        <span class="cloud-pill">🌐 Nextcloud / WebDAV</span>
+        <span class="cloud-pill">🖥️ SMB / Samba (NAS)</span>
+        <span class="cloud-pill">🔴 Mega</span>
+        <span class="cloud-pill">📫 Box</span>
+        <span class="cloud-pill">🌩️ pCloud</span>
+        <span class="cloud-pill">📂 SFTP / FTP</span>
+        <span class="cloud-pill">🔐 Crypt Vaults (E2EE)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features Grid -->
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-header">
+        <h2>Built for the Modern Linux Desktop</h2>
+        <p>
+          Works across KDE Plasma, GNOME (including a Window Mode fallback on tray-less vanilla GNOME), XFCE, Cinnamon, Wayland, and X11.
+        </p>
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-icon">📈</div>
+          <h3>Multi-Mount &amp; Live Speed Graph</h3>
+          <p>
+            Mount multiple cloud drives concurrently in isolated daemons. Click the tray icon for storage quota, per-file progress, MB/s speed, ETA, and a rolling <code>QPainter</code> speed chart.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">📁</div>
+          <h3>Native File Manager Integration</h3>
+          <p>
+            Mounts via FUSE3 at <code>~/CloudDrives/{remote}</code>, creates sidebar bookmarks in <strong>Dolphin</strong> (with <code>user-places.xbel.bak</code> backup), <strong>Nautilus</strong>, <strong>Thunar</strong>, and <strong>Nemo</strong>, plus right-click share link actions.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">🎮</div>
+          <h3>Gamer Mode &amp; Parallel Turbo Transfer</h3>
+          <p>
+            Apply live <code>--bwlimit</code> throttling (e.g. <code>10M</code>) so uploads never spike your ping, or launch <strong>Turbo Transfer</strong> (multi-stream <code>rclone copy</code>) for large batch uploads.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">⚡</div>
+          <h3>SSD VFS Cache Control</h3>
+          <p>
+            Cap VFS cache usage on your SSD (<code>--vfs-cache-max-size</code>), pick performance profiles, monitor disk usage in real time, and clear inactive cache with 1 click.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">🛡️</div>
+          <h3>Shutdown Inhibitor &amp; FUSE Watchdog</h3>
+          <p>
+            Uses <code>systemd-inhibit</code> and pending VFS queue checks on exit to prevent data loss during uploads, plus automatic sleep/wake reconnection.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">🔐</div>
+          <h3>System Keyring &amp; Encrypted Vaults</h3>
+          <p>
+            Supports end-to-end encrypted remotes (<code>rclone crypt</code>), encrypted <code>rclone.conf</code> via Linux Secret Service, single-instance locking (<code>QLockFile</code>), and a live log viewer.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Comparison Table -->
+  <section class="section" id="compare" style="padding-top: 20px;">
+    <div class="container">
+      <div class="section-header">
+        <h2>How DucksDrive Compares on Linux</h2>
+        <p>
+          A modern, free, open-source alternative to Insync, RaiDrive, and Rclone Browser.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="comparison-table">
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th class="highlight-col">DucksDrive</th>
+              <th>Insync</th>
+              <th>RaiDrive (Windows)</th>
+              <th>Rclone Browser</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>License &amp; Cost</td>
+              <td class="highlight-col">100% Free (MIT Open Source)</td>
+              <td>Paid / Proprietary</td>
+              <td>Freemium / Proprietary (no native Linux GUI)</td>
+              <td>Free (Open Source / legacy)</td>
+            </tr>
+            <tr>
+              <td>On-Demand FUSE3 VFS Mount</td>
+              <td class="highlight-col">Yes (browse without syncing full cloud)</td>
+              <td>Local folder sync by default</td>
+              <td>Yes (Windows)</td>
+              <td>Basic</td>
+            </tr>
+            <tr>
+              <td>Tray Floating Panel + Live Graph</td>
+              <td class="highlight-col">Yes (Qt6 / PySide6 + QPainter)</td>
+              <td>Yes</td>
+              <td>Yes</td>
+              <td>No (separate window)</td>
+            </tr>
+            <tr>
+              <td>Dolphin / Nautilus Bookmarks &amp; Actions</td>
+              <td class="highlight-col">Yes + right-click share actions</td>
+              <td>Partial (extensions)</td>
+              <td>N/A</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>S3 / R2 / Proton / WebDAV / Crypt</td>
+              <td class="highlight-col">Yes (built-in multi-cloud wizard)</td>
+              <td>Limited (Drive, OneDrive, Dropbox)</td>
+              <td>Paid tiers for extra providers</td>
+              <td>Manual rclone CLI config</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Installation Section -->
+  <section class="section" id="install">
+    <div class="container">
+      <div class="section-header">
+        <h2>Install in Seconds</h2>
+        <p>
+          Choose native packages (<code>.pkg.tar.zst</code>, <code>.deb</code>, <code>Flatpak</code>), a portable <code>AppImage</code>, or the automatic <code>install.sh</code> script.
+        </p>
+      </div>
+
+      <div class="install-grid">
+        <div class="terminal-card">
+          <div class="terminal-header">
+            <div class="terminal-dots">
+              <span class="red"></span>
+              <span class="yellow"></span>
+              <span class="green"></span>
+            </div>
+            <span class="terminal-title">bash — install.sh</span>
+            <button class="copy-btn" id="copyBtn" type="button" data-copied-label="Copied! ✓">Copy commands</button>
+          </div>
+          <div class="terminal-body" id="installCode">
+            <div><span class="prompt">$</span>git clone https://github.com/Patopatetico2-lab/ducksdrive.git</div>
+            <div><span class="prompt">$</span>cd ducksdrive</div>
+            <div><span class="prompt">$</span>chmod +x install.sh</div>
+            <div><span class="prompt">$</span>./install.sh</div>
+          </div>
+          <div class="distro-badges">
+            <span class="distro-tag">🐧 Debian / Ubuntu / Mint (.deb / apt)</span>
+            <span class="distro-tag">🏹 Arch / CachyOS / Manjaro (pacman)</span>
+            <span class="distro-tag">🎩 Fedora / RHEL (dnf / Flatpak)</span>
+            <span class="distro-tag">🦎 openSUSE (zypper)</span>
+          </div>
+        </div>
+
+        <div class="appimage-card">
+          <div>
+            <h3>📦 <span>AppImage, Flatpak or Native Packages</span></h3>
+            <p>
+              Grab the portable <strong>DucksDrive-x86_64.AppImage</strong> (with bundled rclone), <strong>Flatpak</strong>, <strong>.deb</strong> (Ubuntu/Debian/Mint), or <strong>.pkg.tar.zst</strong> (Arch/CachyOS/Manjaro) from Releases:
+            </p>
+            <div class="terminal-card" style="margin-bottom: 20px;">
+              <div class="terminal-body" style="padding: 14px 18px; font-size: 0.85rem;">
+                <div><span class="prompt">$</span>curl -LO https://github.com/Patopatetico2-lab/ducksdrive/releases/latest/download/DucksDrive-x86_64.AppImage</div>
+                <div><span class="prompt">$</span>chmod +x DucksDrive-x86_64.AppImage &amp;&amp; ./DucksDrive-x86_64.AppImage</div>
+              </div>
+            </div>
+          </div>
+          <a href="https://github.com/Patopatetico2-lab/ducksdrive/releases" target="_blank" rel="noopener" class="btn btn-gold" style="justify-content: center;">
+            <span>Download Packages on GitHub ↗</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ Section -->
+  <section class="section" id="faq" style="padding-top: 20px;">
+    <div class="container">
+      <div class="section-header">
+        <h2>Frequently Asked Questions</h2>
+        <p>
+          Common questions about installing and mounting cloud storage via Rclone + FUSE3 on Linux.
+        </p>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Where is the official DucksDrive website and download page?</summary>
+          <p>
+            The official DucksDrive website is <a href="https://patopatetico2-lab.github.io/ducksdrive/en/">patopatetico2-lab.github.io/ducksdrive/en/</a> (Portuguese version at <a href="https://patopatetico2-lab.github.io/ducksdrive/">patopatetico2-lab.github.io/ducksdrive/</a>). Source code and prebuilt packages (AppImage, Flatpak, <code>.deb</code>, and <code>.pkg.tar.zst</code>) are published in the <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener">official GitHub repository</a>.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>How does DucksDrive compare to Insync, RaiDrive, and Rclone Browser?</summary>
+          <p>
+            <strong>DucksDrive</strong> is 100% free and open-source (unlike Insync) and brings the Windows Google Drive / RaiDrive desktop experience to Linux. Unlike legacy tools such as Rclone Browser or RcloneTray, it is built with <strong>PySide6 (Qt6)</strong> and features a frameless system tray popup, a live <code>QPainter</code> transfer speed chart, 1-click pause/resume, and automatic sidebar shortcuts in Dolphin, Nautilus, Thunar, and Nemo.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Do cloud files take up space on my SSD?</summary>
+          <p>
+            Cloud remotes are mounted on demand via <strong>FUSE3</strong> at <code>~/CloudDrives/{remote}</code>. You browse your cloud like a local folder without downloading everything upfront. The smart VFS cache only uses up to the maximum SSD limit you configure (e.g. <code>10G</code> via <code>--vfs-cache-max-size</code>).
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>How can I prevent large cloud uploads from causing lag in online games?</summary>
+          <p>
+            In the Settings dialog you can set a live bandwidth limit (<code>--bwlimit</code>, such as <code>10M</code>) anytime without unmounting, or pause active transfers in a single click directly from the system tray popup.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <p>
+        <strong>DucksDrive</strong> — Free &amp; Open Source Software (MIT) built by <a href="https://github.com/Patopatetico2-lab" target="_blank" rel="noopener">Patopatetico2-lab</a> for the Linux community.
+        <br />
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener">GitHub</a> •
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive/releases" target="_blank" rel="noopener">Releases</a> •
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive/issues" target="_blank" rel="noopener">Report Bug / Feedback</a> •
+        <a href="../" hreflang="pt-BR">Português</a> •
+        <a href="../llms.txt">llms.txt</a>
+      </p>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

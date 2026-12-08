@@ -5,7 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://patopatetico2-lab.github.io/ducksdrive/"><img src="https://img.shields.io/badge/Site%20Oficial-patopatetico2--lab.github.io%2Fducksdrive-0078d4?style=flat&logo=googlechrome&logoColor=white" alt="Site Oficial" /></a>
+  <a href="https://patopatetico2-lab.github.io/ducksdrive/"><img src="https://img.shields.io/badge/Site%20Oficial-PT--BR-0078d4?style=flat&logo=googlechrome&logoColor=white" alt="Site Oficial PT-BR" /></a>
+  <a href="https://patopatetico2-lab.github.io/ducksdrive/en/"><img src="https://img.shields.io/badge/Website-English-0078d4?style=flat&logo=googlechrome&logoColor=white" alt="Official Website English" /></a>
   <a href="https://github.com/Patopatetico2-lab/ducksdrive/releases"><img src="https://img.shields.io/github/v/release/Patopatetico2-lab/ducksdrive?color=2ea44f&label=Releases&logo=github" alt="GitHub Releases" /></a>
   <a href="https://github.com/Patopatetico2-lab/ducksdrive/actions/workflows/ci.yml"><img src="https://github.com/Patopatetico2-lab/ducksdrive/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="https://github.com/Patopatetico2-lab/ducksdrive/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-93%20passed-brightgreen?logo=pytest&logoColor=white" alt="Tests Status" /></a>
@@ -15,10 +16,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/Licen%C3%A7a-MIT-yellow.svg" alt="MIT License" /></a>
 </p>
 
-> 🌐 **Site Oficial e Demonstração:** [https://patopatetico2-lab.github.io/ducksdrive/](https://patopatetico2-lab.github.io/ducksdrive/)  
+> 🌐 **Site Oficial (PT-BR):** [https://patopatetico2-lab.github.io/ducksdrive/](https://patopatetico2-lab.github.io/ducksdrive/)  
+> 🌍 **Official Website (English):** [https://patopatetico2-lab.github.io/ducksdrive/en/](https://patopatetico2-lab.github.io/ducksdrive/en/)  
 > 📦 **Downloads e Pacotes Prontos (AppImage, Flatpak, .deb, Pacman):** [GitHub Releases](https://github.com/Patopatetico2-lab/ducksdrive/releases)
 
 Interface gráfica em Python (PySide6/Qt6) para montar e gerenciar nuvens e unidades de rede pelo `rclone` e `FUSE3` no Linux. A experiência do cliente do Google Drive do Windows e do RaiDrive no Linux: ícone na bandeja do sistema, painel flutuante com telemetria em tempo real, controle de cache VFS e a nuvem integrada diretamente como uma pasta nativa no seu gerenciador de arquivos favorito.
+
+> **In English:** DucksDrive is a free, open-source Python (PySide6/Qt6) Rclone GUI & FUSE3 cloud drive client for Linux (Google Drive, OneDrive, Dropbox, Proton Drive, S3, Nextcloud/WebDAV, SMB, and `rclone crypt`), featuring a live tray telemetry panel and automatic Dolphin, Nautilus, Thunar, and Nemo shortcuts. See the [English website](https://patopatetico2-lab.github.io/ducksdrive/en/) or [English summary](#english-summary) below.
 
 Compatível com KDE Plasma, GNOME, XFCE, Cinnamon e outros ambientes de desktop Linux.
 
@@ -257,7 +261,7 @@ Relatos de vulnerabilidades de segurança devem seguir as orientações em **[SE
 ### About
 **DucksDrive** is a free, open-source Python (PySide6/Qt6) desktop client and GUI for mounting and managing cloud drives via `rclone` and `FUSE3` on Linux — bringing the Windows Google Drive for Desktop and RaiDrive experience to Linux. Works on KDE Plasma, GNOME, XFCE, Cinnamon, and other desktop environments.
 
-- 🌐 **Official Website:** [https://patopatetico2-lab.github.io/ducksdrive/](https://patopatetico2-lab.github.io/ducksdrive/)
+- 🌐 **Official Website (English):** [https://patopatetico2-lab.github.io/ducksdrive/en/](https://patopatetico2-lab.github.io/ducksdrive/en/) ([Português](https://patopatetico2-lab.github.io/ducksdrive/))
 - 📦 **Download Releases:** [GitHub Releases](https://github.com/Patopatetico2-lab/ducksdrive/releases)
 
 Designed as a modern, lightweight alternative to **Insync**, **RaiDrive**, **Rclone Browser**, and **RcloneTray** on Linux.

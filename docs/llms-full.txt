@@ -1,0 +1,70 @@
+# DucksDrive — Complete Technical & Product Reference
+
+> Official Website (EN): https://patopatetico2-lab.github.io/ducksdrive/en/
+> Site Oficial (PT-BR): https://patopatetico2-lab.github.io/ducksdrive/
+> Source Code: https://github.com/Patopatetico2-lab/ducksdrive
+> Downloads / Releases: https://github.com/Patopatetico2-lab/ducksdrive/releases
+
+## Overview
+
+DucksDrive is a free, MIT-licensed desktop client and graphical user interface (GUI) for **Rclone** and **FUSE3** on Linux, built in Python with **PySide6 (Qt6)**. It brings the on-demand virtual drive experience of Windows Google Drive for Desktop and RaiDrive to Linux desktops without forcing users to sync entire cloud drives onto their local SSD.
+
+## Supported Cloud Providers & Protocols
+
+- **OAuth Cloud Storage**: Google Drive (with optional custom Client ID / Client Secret), Microsoft OneDrive, Dropbox, Box, pCloud
+- **Privacy & Object Storage**: Proton Drive, Backblaze B2, Amazon S3, Cloudflare R2, Wasabi, MinIO, S3-compatible providers
+- **Self-Hosted & Network Drives**: Nextcloud / WebDAV, SMB / Samba (local NAS), FTP, SFTP
+- **Other Providers**: Mega
+- **End-to-End Encryption**: Built-in wizard for encrypted vaults (`rclone crypt`) layered over any configured remote, plus GUI encryption/decryption for `rclone.conf` backed by Linux Secret Service / Keyring.
+
+## Key Capabilities
+
+1. **Simultaneous Multi-Mount**: Mount multiple cloud remotes at once (`~/CloudDrives/{remote}` or custom path / bucket / remote subfolder `remote_path`) with isolated `RcloneDaemon` processes, per-remote Unix Domain Socket / dynamic RC port isolation, and random in-memory RC credentials.
+2. **Floating System Tray Telemetry Panel**: Displays cloud quota (used/total/free), 1-click pause/resume or reconnect, per-file upload/download progress bars, instantaneous speed (MB/s), ETA, recent files list, and a live rolling speed chart rendered with `QPainter`.
+3. **File Manager Integration**: Automatically adds sidebar shortcuts in KDE Dolphin (backing up `user-places.xbel.bak` first), GNOME Nautilus, XFCE Thunar, and Cinnamon Nemo, and provides right-click context actions in Dolphin & Nautilus to copy shareable links (`rclone link`) or open items in the web UI.
+4. **Bandwidth Control & Parallel Turbo Transfer**: Live `--bwlimit` throttling (applied via Rclone RC API without unmounting, e.g. `10M` to avoid lag during online gaming), configurable SSD VFS cache (`--vfs-cache-mode`, `--vfs-cache-max-size`) with 1-click cache cleaner, and a dedicated **Turbo Transfer** dialog (`rclone copy` multi-stream) for large batch transfers.
+5. **Data-Loss Protection & Sleep/Wake Resilience**: Uses `systemd-inhibit` and checks the VFS write-back upload queue before unmounting or quitting (offering to wait until pending uploads finish), plus automatic reconnection after system suspend/wake (`org.freedesktop.login1` via `QtDBus`).
+6. **Vanilla GNOME Compatibility**: Detects missing system tray / AppIndicator support and starts cleanly in Window Mode without hanging.
+7. **Bilingual Interface**: Instant switching between English (`en_US`) and Brazilian Portuguese (`pt_BR`), plus Dark / Light / Auto desktop theme detection.
+
+## Comparison vs Alternatives on Linux
+
+| Feature | DucksDrive | Insync | RaiDrive | Rclone Browser |
+|---|---|---|---|---|
+| License / Price | Free (MIT Open Source) | Paid / Proprietary | Freemium / Proprietary (no native Linux GUI) | Free (Open Source / legacy) |
+| Mount Mode | On-demand FUSE3 VFS (`~/CloudDrives`) | Local folder sync | On-demand virtual drive (Windows) | Basic mount dialog |
+| System Tray Popup & Speed Graph | Yes (Qt6 + `QPainter`) | Yes | Yes | No (separate window) |
+| File Manager Bookmarks & Share Menu | Dolphin, Nautilus, Thunar, Nemo | Extensions | Windows Explorer | No |
+| Multi-Cloud & `rclone crypt` Wizard | Built-in GUI wizard | Google Drive / OneDrive / Dropbox | Paid tiers for extra clouds | Manual CLI setup |
+
+## Installation Commands on Linux
+
+### Arch Linux / CachyOS / Manjaro
+Download `.pkg.tar.zst` from GitHub Releases and install with `sudo pacman -U <file>.pkg.tar.zst`, or build from source with `makepkg -si`.
+
+### Debian / Ubuntu / Linux Mint / Zorin OS
+Download `.deb` from GitHub Releases and install with `sudo apt install -y ./<file>.deb`.
+
+### Flatpak
+Download `ducksdrive.flatpak` from GitHub Releases and run `flatpak install --user -y ducksdrive.flatpak`.
+
+### Portable AppImage (includes bundled rclone)
+```bash
+curl -LO https://github.com/Patopatetico2-lab/ducksdrive/releases/latest/download/DucksDrive-x86_64.AppImage
+chmod +x DucksDrive-x86_64.AppImage
+./DucksDrive-x86_64.AppImage
+```
+
+### Universal Installer Script (`apt`, `pacman`, `dnf`, `zypper`)
+```bash
+git clone https://github.com/Patopatetico2-lab/ducksdrive.git
+cd ducksdrive
+chmod +x install.sh
+./install.sh
+```
+
+## Troubleshooting Highlights
+
+- **Stale FUSE mount / "Transport endpoint is not connected"**: Quit DucksDrive and run `fusermount3 -uz ~/CloudDrives/<remote_name>`.
+- **Logs & Sanitized Diagnostics**: Open **Settings -> View Diagnostic Logs** or export a sanitized diagnostic `.zip`, or inspect `~/.local/share/ducksdrive/ducksdrive.log`.
+- **Vanilla GNOME Tray Icon**: Install the GNOME extension *AppIndicator and KStatusNotifierItem Support*, or use DucksDrive's automatic Window Mode fallback.
