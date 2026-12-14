@@ -173,6 +173,7 @@ _SENSITIVE_PARAMS = {
     "key",
     "token",
     "client_secret",
+    "service_account_credentials",
     "2fa",
     "--rc-pass",
     "--password-command",
@@ -186,6 +187,7 @@ _SENSITIVE_FLAG_SUFFIXES = (
     "-secret-access-key",
     "-access-key-id",
     "-client-secret",
+    "-service-account-credentials",
     "-token",
     "-2fa",
     "-b2-key",
@@ -494,6 +496,18 @@ def get_drive_client_credentials(remote_name: str) -> Tuple[str, str]:
     return client_id, client_secret
 
 
+def _backup_rclone_conf(use_subprocess: bool = False) -> None:
+    """Preserves the oldest `rclone.conf.bak` before mutating rclone.conf."""
+    conf_path = get_rclone_conf_path() if use_subprocess else _get_default_rclone_conf_path()
+    bak_path = conf_path + ".bak"
+    # Keep the oldest backup: never overwrite it with an already-modified copy
+    if os.path.isfile(conf_path) and not os.path.exists(bak_path):
+        try:
+            shutil.copy2(conf_path, bak_path)
+        except Exception as exc:
+            logger.warning("Failed to backup rclone.conf: %s", exc)
+
+
 def update_drive_client_credentials(remote_name: str, client_id: str, client_secret: str) -> Tuple[bool, str]:
     """
     Updates `client_id` and `client_secret` on an existing Google Drive remote via
@@ -508,6 +522,7 @@ def update_drive_client_credentials(remote_name: str, client_id: str, client_sec
     except FileNotFoundError as exc:
         return False, tr(str(exc))
 
+    _backup_rclone_conf(use_subprocess=True)
     cmd = [
         rclone_bin,
         "config",
@@ -575,6 +590,75 @@ def supports_vfs_read_chunk_streams(rclone_bin: Optional[str] = None) -> bool:
     return False
 
 
+_SENSITIVE_OUTPUT_KEY_RE = re.compile(
+    r"^(?:token|client_secret|pass|password|password2|secret_access_key|service_account_credentials)\s*=",
+    re.IGNORECASE,
+)
+
+
+def _is_sensitive_output_line(line: str) -> bool:
+    """Returns True if an rclone output line contains plaintext secret configuration values."""
+    stripped = line.strip()
+    if _SENSITIVE_OUTPUT_KEY_RE.match(stripped):
+        return True
+    low = stripped.lower()
+    return '"access_token"' in low or '"refresh_token"' in low
+
+
+def _format_creation_error(
+    remote_type: str,
+    extra_params: Dict[str, str],
+    ret_code: Optional[int],
+    output_lines: List[str],
+) -> str:
+    """Builds a concise error message for failed remote creation with actionable OAuth 403 hints."""
+    meaningful: List[str] = []
+    non_boilerplate: List[str] = []
+    in_usage_block = False
+    for line in output_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped in ("Usage:", "Flags:"):
+            in_usage_block = True
+            continue
+        if stripped.startswith('Use "rclone '):
+            in_usage_block = True
+            continue
+        if in_usage_block:
+            if stripped.startswith("Error:") or "Fatal error:" in stripped:
+                in_usage_block = False
+            else:
+                continue
+        non_boilerplate.append(stripped)
+        if any(
+            marker in stripped
+            for marker in ("Error:", "Description:", "Code:", "Fatal error:")
+        ):
+            meaningful.append(stripped)
+
+    summary_lines = meaningful[-4:] if meaningful else non_boilerplate[-5:]
+    err_summary = "\n".join(summary_lines) if summary_lines else tr("Erro desconhecido")
+    msg = tr("Falha na configuração (código %s):\n%s") % (ret_code, err_summary)
+
+    joined_low = "\n".join(output_lines).lower()
+    if remote_type == "drive":
+        if "redirect_uri_mismatch" in joined_low:
+            msg += "\n\n" + tr(
+                "Dica (redirect_uri_mismatch): no Google Cloud Console, crie o Client ID do tipo 'App para computador' (Desktop app) ou adicione http://127.0.0.1:53682/ nos URIs de redirecionamento autorizados."
+            )
+        elif "access_denied" in joined_low or "403" in joined_low:
+            if extra_params.get("client_id"):
+                msg += "\n\n" + tr(
+                    "Dica (Erro 403 / access_denied): no Google Cloud Console -> Tela de permissão OAuth, adicione seu Gmail em 'Usuários de teste' (ou publique o app), confirme que o Client ID é do tipo 'App para computador' (Desktop app) e que a Google Drive API está ativada."
+                )
+            else:
+                msg += "\n\n" + tr(
+                    "Dica (Erro 403): o Client ID compartilhado do Rclone pode ser bloqueado ou sofrer rate-limit pelo Google. Informe seu próprio Client ID + Client Secret ou use o modo 'Token OAuth Manual' (rclone authorize) / 'Conta de Serviço'."
+                )
+    return msg
+
+
 class RemoteCreationThread(QThread):
     """
     Background worker thread to run `rclone config create` asynchronously,
@@ -625,6 +709,7 @@ class RemoteCreationThread(QThread):
 
     def run(self) -> None:
         """Executes the remote configuration command and streams log messages."""
+        global _REMOTE_NAMES_CACHE
         self.started_creation.emit(self.remote_name)
         try:
             rclone_bin = get_rclone_path()
@@ -632,12 +717,23 @@ class RemoteCreationThread(QThread):
             self.finished_creation.emit(False, tr(str(fnf)))
             return
 
+        clean_name = self.remote_name.rstrip(":")
+        names_before = _list_remote_names_from_conf_fast()
+        _backup_rclone_conf(use_subprocess=False)
+
+        has_direct_auth = any(
+            bool(str(self.extra_params.get(k) or "").strip())
+            for k in ("token", "service_account_file", "service_account_credentials")
+        )
+
         params: Dict[str, str] = {}
-        if self.remote_type in ("drive", "onedrive", "dropbox", "box", "pcloud"):
+        if self.remote_type in ("drive", "onedrive", "dropbox", "box", "pcloud") and not has_direct_auth:
             params["config_is_local"] = "true"
+        if self.remote_type == "drive" and "scope" not in self.extra_params:
+            params["scope"] = "drive"
         params.update(self.extra_params)
 
-        cmd = [rclone_bin, "config", "create"]
+        cmd = [rclone_bin, "config", "create", "--no-output"]
         obscure_keys_by_type: Dict[str, Tuple[str, ...]] = {
             "mega": ("pass",),
             "ftp": ("pass",),
@@ -668,6 +764,16 @@ class RemoteCreationThread(QThread):
         for key, value in params.items():
             cmd.extend([key, str(value)])
 
+        def _cleanup_partial_remote() -> None:
+            names_after = _list_remote_names_from_conf_fast()
+            if (
+                names_after is not None
+                and clean_name in names_after
+                and (names_before is None or clean_name not in names_before)
+            ):
+                logger.info("Removing incomplete remote '%s' after failed/cancelled setup.", clean_name)
+                delete_remote(clean_name)
+
         logger.info("Starting background creation: %s", mask_command(cmd))
         try:
             self._process = subprocess.Popen(
@@ -692,13 +798,14 @@ class RemoteCreationThread(QThread):
                     while b"\n" in buffer:
                         line_bytes, buffer = buffer.split(b"\n", 1)
                         decoded = line_bytes.decode("utf-8", errors="replace").strip()
-                        if decoded:
+                        if decoded and not _is_sensitive_output_line(decoded):
                             output_lines.append(decoded)
                             self.output_line.emit(decoded)
                     if flush_rest and buffer.strip():
                         decoded = buffer.decode("utf-8", errors="replace").strip()
-                        output_lines.append(decoded)
-                        self.output_line.emit(decoded)
+                        if decoded and not _is_sensitive_output_line(decoded):
+                            output_lines.append(decoded)
+                            self.output_line.emit(decoded)
                         buffer = b""
 
                 while True:
@@ -749,28 +856,34 @@ class RemoteCreationThread(QThread):
                 except Exception:
                     pass
             ret_code = self._process.returncode
+            _REMOTE_NAMES_CACHE = None
+            _REMOTE_TYPES_CACHE.pop(clean_name, None)
 
             if timed_out:
+                _cleanup_partial_remote()
                 self.finished_creation.emit(False, tr("A operação excedeu o tempo limite de %ds.") % self.timeout)
                 return
 
             if self._is_cancelled:
+                _cleanup_partial_remote()
                 self.finished_creation.emit(False, tr("A criação de '%s' foi cancelada.") % self.remote_name)
                 return
 
             if ret_code == 0:
                 self.finished_creation.emit(True, tr("Nuvem '%s' configurada com sucesso.") % self.remote_name)
             else:
-                err_summary = "\n".join(output_lines[-5:]) if output_lines else tr("Erro desconhecido")
+                _cleanup_partial_remote()
                 self.finished_creation.emit(
                     False,
-                    tr("Falha na configuração (código %s):\n%s") % (ret_code, err_summary),
+                    _format_creation_error(self.remote_type, self.extra_params, ret_code, output_lines),
                 )
 
         except subprocess.TimeoutExpired:
             self.cancel()
+            _cleanup_partial_remote()
             self.finished_creation.emit(False, tr("A operação excedeu o tempo limite de %ds.") % self.timeout)
         except Exception as exc:
+            _cleanup_partial_remote()
             self.finished_creation.emit(False, tr("Erro inesperado ao configurar nuvem: %s") % str(exc))
 
     def cancel(self) -> None:
@@ -793,14 +906,7 @@ def delete_remote(remote_name: str) -> bool:
     Returns:
         bool: True if deleted successfully, False otherwise.
     """
-    conf_path = get_rclone_conf_path()
-    bak_path = conf_path + ".bak"
-    # Keep the oldest backup: never overwrite it with an already-modified copy
-    if os.path.exists(conf_path) and not os.path.exists(bak_path):
-        try:
-            shutil.copy2(conf_path, bak_path)
-        except Exception as e:
-            logger.warning("Failed to backup rclone.conf: %s", e)
+    _backup_rclone_conf(use_subprocess=True)
 
     try:
         rclone_bin = get_rclone_path()
@@ -855,7 +961,20 @@ def check_remote_connection(remote_name: str) -> Tuple[bool, str, bool]:
             return True, tr("A conexão com '%s' está saudável e autenticada com sucesso.") % clean_name, False
 
         err = (res.stderr or "").lower()
-        is_oauth = any(x in err for x in ("invalid_grant", "token expired", "token has expired", "token revoked", "oauth"))
+        is_oauth = any(
+            x in err
+            for x in (
+                "invalid_grant",
+                "token expired",
+                "token has expired",
+                "token revoked",
+                "oauth",
+                "empty token",
+                "invalid_client",
+                "unauthorized_client",
+                "access_denied",
+            )
+        )
         if is_oauth:
             msg = tr("O token de autenticação OAuth para '%s' está expirado ou revogado (invalid_grant).") % clean_name
             return False, msg, True
@@ -870,25 +989,27 @@ def check_remote_connection(remote_name: str) -> Tuple[bool, str, bool]:
 
 def reconnect_remote(remote_name: str) -> Tuple[int, str]:
     """
-    Reauthorizes an expired OAuth remote via non-blocking 'rclone config reconnect <remote>:'.
-    Answers 'y\\ny\\n\\n' automatically into stdin to refresh token and open web browser.
+    Reauthorizes an OAuth remote via `rclone config reconnect <remote>: --auto-confirm`.
 
     Returns:
         Tuple[returncode: int, output_or_error: str]
     """
+    global _REMOTE_NAMES_CACHE
     rclone_bin = get_rclone_path()
     clean_name = remote_name.rstrip(":")
     formatted = f"{clean_name}:"
-    cmd = [rclone_bin, "config", "reconnect", formatted]
+    cmd = [rclone_bin, "config", "reconnect", formatted, "--auto-confirm"]
     try:
         res = subprocess.run(
             cmd,
-            input="y\ny\n\n",
+            stdin=subprocess.DEVNULL,
             text=True,
             capture_output=True,
             timeout=120,
             env=get_clean_env(),
         )
+        if res.returncode == 0:
+            _REMOTE_NAMES_CACHE = None
         return res.returncode, res.stderr or res.stdout or ""
     except Exception as exc:
         return -1, str(exc)

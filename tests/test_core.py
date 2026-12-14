@@ -3,8 +3,12 @@ tests/test_core.py - Core settings, daemon, config, telemetry, and resource test
 """
 
 import os
+import shutil
+import subprocess
 import tempfile
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 # ============================================================================
@@ -747,3 +751,254 @@ class TestReliabilityAndProviders:
         assert all(st.is_throttled is False for st in emitted[:3])
         # Tick 6 (3rd tick at 45% with 0 B/s) MUST mark is_throttled=True
         assert emitted[5].is_throttled is True
+
+
+# ============================================================================
+# 11. Google Drive OAuth Modes, Direct Auth, Rollback & Reconnect Tests
+# ============================================================================
+class TestDriveOAuthAndDirectAuth:
+    def test_remote_creation_drive_oauth_and_direct_auth_modes(self, qapp, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_config
+
+        conf = tmp_path / "rclone.conf"
+        conf.write_text("", encoding="utf-8")
+        monkeypatch.setenv("RCLONE_CONFIG", str(conf))
+        monkeypatch.setattr(rclone_config, "_REMOTE_NAMES_CACHE", None)
+        monkeypatch.setattr(rclone_config, "_REMOTE_TYPES_CACHE", {})
+
+        # 1) OAuth mode with custom client_id + client_secret
+        t_oauth = rclone_config.RemoteCreationThread(
+            "gd_oauth",
+            "drive",
+            extra_params={"client_id": "cid.apps.googleusercontent.com", "client_secret": "GOCSPX-secret"},
+        )
+        fake_proc = MagicMock()
+        fake_proc.stdout = None
+        fake_proc.poll.return_value = 0
+        fake_proc.returncode = 0
+        with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_config.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                t_oauth.run()
+                cmd = mock_popen.call_args.args[0]
+                assert "--no-output" in cmd
+                assert "config_is_local" in cmd
+                assert "true" in cmd
+                assert "scope" in cmd
+                assert "drive" in cmd
+                assert "client_id" in cmd
+                assert "client_secret" in cmd
+        assert (tmp_path / "rclone.conf.bak").exists()
+
+        # 2) Direct token mode skips config_is_local and filters secret output lines
+        tok_json = '{"access_token":"ya29.test","token_type":"Bearer","refresh_token":"1//test","expiry":"2030-01-01T00:00:00Z"}'
+        t_tok = rclone_config.RemoteCreationThread(
+            "gd_tok",
+            "drive",
+            extra_params={"client_id": "cid", "client_secret": "csec", "token": tok_json},
+        )
+        r_fd, w_fd = os.pipe()
+        os.write(w_fd, b'token = {"access_token":"secret"}\nclient_secret = csec\nNOTICE: ok\n')
+        os.close(w_fd)
+        fake_proc2 = MagicMock()
+        fake_proc2.stdout = os.fdopen(r_fd, "rb")
+        fake_proc2.poll.return_value = 0
+        fake_proc2.returncode = 0
+        emitted_lines: list[str] = []
+        t_tok.output_line.connect(emitted_lines.append)
+        with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_config.subprocess.Popen", return_value=fake_proc2) as mock_popen2:
+                t_tok.run()
+                cmd2 = mock_popen2.call_args.args[0]
+                assert "--no-output" in cmd2
+                assert "config_is_local" not in cmd2
+                assert "scope" in cmd2
+                assert "token" in cmd2
+        assert emitted_lines == ["NOTICE: ok"]
+
+        # 3) Service account mode skips config_is_local and passes scope + service_account_file
+        t_sa = rclone_config.RemoteCreationThread(
+            "gd_sa",
+            "drive",
+            extra_params={"service_account_file": "/tmp/sa.json"},
+        )
+        fake_proc3 = MagicMock()
+        fake_proc3.stdout = None
+        fake_proc3.poll.return_value = 0
+        fake_proc3.returncode = 0
+        with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_config.subprocess.Popen", return_value=fake_proc3) as mock_popen3:
+                t_sa.run()
+                cmd3 = mock_popen3.call_args.args[0]
+                assert "--no-output" in cmd3
+                assert "config_is_local" not in cmd3
+                assert "scope" in cmd3
+                assert "service_account_file" in cmd3
+
+    @pytest.mark.skipif(not shutil.which("rclone"), reason="rclone binary not installed")
+    def test_real_rclone_drive_creation_parity_and_rollback(self, qapp, tmp_path, monkeypatch):
+        import threading
+        import urllib.error
+        import urllib.request
+        from ducksdrive.core import rclone_config, rclone_daemon, rclone_settings
+
+        conf = tmp_path / "rclone.conf"
+        monkeypatch.setenv("RCLONE_CONFIG", str(conf))
+        monkeypatch.setattr(rclone_config, "_REMOTE_NAMES_CACHE", None)
+        monkeypatch.setattr(rclone_config, "_REMOTE_TYPES_CACHE", {})
+
+        cfg_file = tmp_path / "config.json"
+        monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(cfg_file))
+        monkeypatch.setattr(rclone_settings, "CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(rclone_settings, "_CONFIG_CACHE", None)
+        monkeypatch.setattr(rclone_settings, "_CONFIG_MTIME", None)
+
+        # 1) Create Drive with custom Client ID + Secret + Manual Token (no browser)
+        tok_json = '{"access_token":"ya29.fake","token_type":"Bearer","refresh_token":"1//fake","expiry":"2030-01-01T00:00:00Z"}'
+        t1 = rclone_config.RemoteCreationThread(
+            "my_drive",
+            "drive",
+            extra_params={
+                "client_id": "12345-fake.apps.googleusercontent.com",
+                "client_secret": "GOCSPX-fake",
+                "token": tok_json,
+            },
+            timeout=20,
+        )
+        results1: list[tuple[bool, str]] = []
+        t1.finished_creation.connect(lambda ok, msg: results1.append((ok, msg)))
+        t1.run()
+        assert results1 and results1[0][0] is True
+
+        conf_text = conf.read_text(encoding="utf-8")
+        assert "[my_drive]" in conf_text
+        assert "type = drive" in conf_text
+        assert "scope = drive" in conf_text
+        assert rclone_config.has_custom_drive_client_id("my_drive") is True
+        assert rclone_config.get_drive_client_credentials("my_drive") == (
+            "12345-fake.apps.googleusercontent.com",
+            "GOCSPX-fake",
+        )
+        list_res = subprocess.run(
+            ["rclone", "listremotes"],
+            capture_output=True,
+            text=True,
+            env=rclone_config.get_clean_env(include_keyring=False),
+            timeout=5,
+        )
+        assert "my_drive:" in list_res.stdout.splitlines()
+
+        # Verify daemon mount command picks fast pacer for custom client_id
+        d = rclone_daemon.RcloneDaemon(remote_name="my_drive")
+        monkeypatch.setattr(rclone_daemon, "is_path_mounted", lambda _p: False)
+        monkeypatch.setattr(rclone_daemon, "supports_vfs_read_chunk_streams", lambda _b: True)
+        monkeypatch.setattr(rclone_daemon, "LOG_DIR", str(tmp_path))
+        fake_mount = MagicMock()
+        fake_mount.poll.return_value = None
+        with patch("ducksdrive.core.rclone_daemon.subprocess.Popen", return_value=fake_mount) as mock_mount:
+            d.start("my_drive", startup_timeout=1.0)
+            mount_cmd = mock_mount.call_args.args[0]
+            assert "--drive-pacer-min-sleep" in mount_cmd
+            assert "10ms" in mount_cmd
+            assert "200" in mount_cmd
+            assert "64M" in mount_cmd
+            if d._startup_timer is not None:
+                d._startup_timer.stop()
+            d.process = None
+
+        # 2) Create Drive with Service Account JSON (no browser)
+        sa_file = tmp_path / "sa.json"
+        sa_file.write_text('{"type":"service_account","project_id":"demo"}', encoding="utf-8")
+        t2 = rclone_config.RemoteCreationThread(
+            "sa_drive",
+            "drive",
+            extra_params={"service_account_file": str(sa_file)},
+            timeout=20,
+        )
+        results2: list[tuple[bool, str]] = []
+        t2.finished_creation.connect(lambda ok, msg: results2.append((ok, msg)))
+        t2.run()
+        assert results2 and results2[0][0] is True
+        assert "[sa_drive]" in conf.read_text(encoding="utf-8")
+        assert rclone_config.get_remote_type_fast("sa_drive") == "drive"
+
+        # 3) Simulate OAuth 403 access_denied callback -> partial remote rolled back + actionable hint
+        monkeypatch.setenv("BROWSER", "/bin/true")
+        t3 = rclone_config.RemoteCreationThread(
+            "broken_drive",
+            "drive",
+            extra_params={
+                "client_id": "12345-fake.apps.googleusercontent.com",
+                "client_secret": "GOCSPX-fake",
+            },
+            timeout=15,
+        )
+        results3: list[tuple[bool, str]] = []
+        t3.finished_creation.connect(lambda ok, msg: results3.append((ok, msg)))
+
+        denied_threads: list[threading.Thread] = []
+
+        def _hit_denied(url_to_hit: str) -> None:
+            try:
+                urllib.request.urlopen(url_to_hit, timeout=3).read()
+            except urllib.error.HTTPError:
+                pass
+
+        def _send_denied(line: str) -> None:
+            if "http://127.0.0.1:" in line and "state=" in line:
+                url = line.split("http://", 1)[1].strip()
+                base, query = ("http://" + url).split("/auth?", 1)
+                denied_url = f"{base}/?error=access_denied&{query}"
+                th = threading.Thread(target=_hit_denied, args=(denied_url,), daemon=True)
+                denied_threads.append(th)
+                th.start()
+
+        t3.output_line.connect(_send_denied)
+        t3.run()
+        for th in denied_threads:
+            th.join(timeout=2)
+        assert results3 and results3[0][0] is False
+        assert "403" in results3[0][1]
+        assert "Usuários de teste" in results3[0][1]
+        assert "[broken_drive]" not in conf.read_text(encoding="utf-8")
+
+    def test_reconnect_remote_uses_auto_confirm_and_connection_oauth_detection(self):
+        from ducksdrive.core import rclone_config
+
+        fake_ok = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+            with patch("ducksdrive.core.rclone_config.subprocess.run", return_value=fake_ok) as mock_run:
+                rc, _ = rclone_config.reconnect_remote("gdrive:")
+                assert rc == 0
+                assert mock_run.call_args.args[0] == [
+                    "/usr/bin/rclone",
+                    "config",
+                    "reconnect",
+                    "gdrive:",
+                    "--auto-confirm",
+                ]
+                assert mock_run.call_args.kwargs["stdin"] is subprocess.DEVNULL
+
+        for err_msg in ("empty token found", "oauth2: invalid_client"):
+            fake_err = MagicMock(returncode=1, stdout="", stderr=err_msg)
+            with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+                with patch("ducksdrive.core.rclone_config.subprocess.run", return_value=fake_err):
+                    healthy, _msg, is_oauth = rclone_config.check_remote_connection("gdrive")
+                    assert healthy is False
+                    assert is_oauth is True
+
+    def test_mask_command_masks_service_account_credentials(self):
+        from ducksdrive.core import rclone_config
+
+        masked = rclone_config.mask_command([
+            "rclone",
+            "config",
+            "create",
+            "gd",
+            "drive",
+            "service_account_credentials",
+            '{"private_key":"SECRET"}',
+            "--drive-service-account-credentials={\"private_key\":\"SECRET\"}",
+        ])
+        assert "SECRET" not in masked
+        assert "service_account_credentials ******" in masked
+        assert "--drive-service-account-credentials=******" in masked

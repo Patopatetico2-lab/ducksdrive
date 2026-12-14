@@ -9,8 +9,10 @@ Provides the primary user interface including the System Tray icon,
 context menus, status notifications, and dialogs for remote management.
 """
 
+import html
 import logging
 import os
+import re
 import time
 from typing import Any, Callable, Optional
 
@@ -767,6 +769,20 @@ class RcloneTrayIcon(QSystemTrayIcon):
             clean_r = remote_name.rstrip(":")
             if self.status_popup.current_remote_name == clean_r:
                 self.status_popup.sync_bwlimit_combo()
+            if getattr(dialog, "oauth_creds_changed", False):
+                reauth_res = QMessageBox.question(
+                    None,
+                    tr("Reautorizar Nuvem"),
+                    tr(
+                        "As credenciais OAuth (Client ID / Secret) de '%s' foram atualizadas.\nTokens do Google ficam vinculados ao Client ID anterior.\n\nDeseja reautorizar no navegador agora?"
+                    )
+                    % clean_r,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reauth_res == QMessageBox.StandardButton.Yes:
+                    self._reauthorize_oauth(clean_r)
+                    return
             d = self.daemons.get(clean_r)
             if d is not None and d.is_running():
                 res = QMessageBox.question(
@@ -1064,6 +1080,41 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self._last_error_time = now
         self._last_error_msg = error
         self.update_tray_icon("error")
+
+        low_err = error.lower()
+        is_oauth_err = any(
+            kw in low_err
+            for kw in (
+                "empty token",
+                "invalid_grant",
+                "invalid_client",
+                "unauthorized_client",
+                "token expired",
+                "token has expired",
+                "token revoked",
+            )
+        )
+        sender = self.sender()
+        remote_name = sender.current_remote if isinstance(sender, RcloneDaemon) and sender.current_remote else ""
+        if is_oauth_err and remote_name:
+            box = QMessageBox(
+                QMessageBox.Icon.Warning,
+                tr("Autorização OAuth Necessária"),
+                tr(
+                    "A nuvem '%s' está sem token válido ou precisa ser reautorizada.\n\nDeseja abrir o navegador para autorizar agora?"
+                )
+                % remote_name.rstrip(":"),
+                parent=None,
+            )
+            btn_reauth = box.addButton(tr("Reautorizar no Navegador"), QMessageBox.ButtonRole.AcceptRole)
+            btn_cancel = box.addButton(tr("Cancelar"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_reauth)
+            box.setEscapeButton(btn_cancel)
+            box.exec()
+            if box.clickedButton() is btn_reauth:
+                self._reauthorize_oauth(remote_name)
+            return
+
         QMessageBox.critical(None, tr("Erro de Montagem"), tr(error))
 
     def _set_status_and_tooltip(self, status_text: Optional[str] = None, tooltip_text: Optional[str] = None) -> None:
@@ -1590,11 +1641,24 @@ class RcloneTrayIcon(QSystemTrayIcon):
                     old_t.deleteLater()
             self._creation_thread = RemoteCreationThread(name, rtype, extra_params=extra_params)
 
-            is_oauth = rtype in ("drive", "onedrive", "dropbox", "box", "pcloud")
-            msg = (tr("Por favor, complete a autorização no seu navegador para '%s'...") % name) if is_oauth else (tr("Configurando nuvem '%s'...") % name)
+            uses_browser_oauth = rtype in ("drive", "onedrive", "dropbox", "box", "pcloud") and not any(
+                extra_params.get(k) for k in ("token", "service_account_file", "service_account_credentials")
+            )
+            if uses_browser_oauth and rtype == "drive" and extra_params.get("client_id"):
+                msg = (
+                    tr(
+                        "Autorizando '%s' no navegador com seu Client ID próprio...\n\nSe o Google exibir 'Erro 403', verifique se seu e-mail está em 'Usuários de teste' na Tela de permissão OAuth."
+                    )
+                    % name
+                )
+            elif uses_browser_oauth:
+                msg = tr("Por favor, complete a autorização no seu navegador para '%s'...") % name
+            else:
+                msg = tr("Configurando nuvem '%s'...") % name
 
             # Show a progress message since this can take time
             progress = QMessageBox(QMessageBox.Icon.Information, tr("Configurando"), msg, QMessageBox.StandardButton.Cancel, parent=None)
+            progress.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
             self._progress_box = progress
             # Cancel button and the window "X" both end up in rejected()
             progress.rejected.connect(self._creation_thread.cancel)
@@ -1613,10 +1677,20 @@ class RcloneTrayIcon(QSystemTrayIcon):
 
     @Slot(str)
     def _on_creation_output_line(self, line: str) -> None:
-        """Displays any OAuth URL emitted by rclone inside the progress dialog so the user can copy it if needed."""
+        """Displays any OAuth URL emitted by rclone inside the progress dialog so the user can click or copy it."""
         progress = getattr(self, "_progress_box", None)
-        if progress is not None and ("http://" in line or "https://" in line):
-            progress.setInformativeText(line)
+        if progress is None or ("http://" not in line and "https://" not in line):
+            return
+        if "make sure your redirect url is set to" in line.lower():
+            return
+        match = re.search(r"https?://[^\s\"']+", line)
+        if not match:
+            return
+        url = match.group(0).rstrip(".,;)")
+        if progress.informativeText() and "/auth" not in url:
+            return
+        escaped_url = html.escape(url, quote=True)
+        progress.setInformativeText(f'<a href="{escaped_url}">{html.escape(url)}</a>')
 
     @Slot(bool, str)
     def _close_progress(self, success: bool, message: str) -> None:
@@ -1655,5 +1729,6 @@ class RcloneTrayIcon(QSystemTrayIcon):
         else:
             self._pending_remote_name = None
             self._pending_remote_path = ""
+            self.refresh_remotes()
             if not getattr(self._creation_thread, "is_cancelled", False):
                 QMessageBox.critical(None, tr("Falha na Configuração"), message)

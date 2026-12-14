@@ -74,6 +74,7 @@ class RemoteSettingsDialog(QDialog):
         )
         self._runner = TaskRunner(self)
         self.saved = False
+        self.oauth_creds_changed = False
 
         self.setWindowTitle(tr("Configurações da Nuvem: %s") % self.remote_name)
         self.setMinimumWidth(560)
@@ -444,6 +445,7 @@ class RemoteSettingsDialog(QDialog):
                         QMessageBox.warning(self, tr("Erro ao Atualizar Client ID"), str(msg_upd))
                         return
                     self._initial_drive_creds = (new_cid, new_csec)
+                    self.oauth_creds_changed = True
                     self._finish_save(updated_cfg)
 
                 self._runner.submit(

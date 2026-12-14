@@ -905,3 +905,65 @@ class TestUIRegressions:
         assert "gdrive" in tray.action_status.text()
         assert "onedrive" in tray.action_status.text()
         assert "8.00 MB/s" in tray.toolTip()
+
+    def test_new_remote_dialog_drive_auth_modes_and_validation(self, qapp, tmp_path):
+        from PySide6.QtWidgets import QMessageBox
+        from ducksdrive.ui.new_remote_dialog import NewRemoteDialog, parse_oauth_token_json
+
+        # Token parser handles plain JSON, token= prefix, and rclone authorize wrapper
+        tok_plain = '{"access_token":"ya29.x","token_type":"Bearer","refresh_token":"1//y"}'
+        assert parse_oauth_token_json(tok_plain) is not None
+        assert parse_oauth_token_json(f"token = {tok_plain}") is not None
+        wrapped = f"Paste the following into your remote machine --->\n{tok_plain}\n<---End paste"
+        assert parse_oauth_token_json(wrapped) is not None
+        assert parse_oauth_token_json('{"not_a_token": true}') is None
+
+        dlg = NewRemoteDialog(existing_names=["existing"])
+        drive_idx = dlg.type_combo.findData("drive")
+        dlg.type_combo.setCurrentIndex(drive_idx)
+        dlg.name_input.setText("meu_drive")
+
+        # Mode 0: OAuth with custom client_id + secret updates action button live
+        dlg.drive_client_id_input.setText("123.apps.googleusercontent.com")
+        dlg.drive_client_secret_input.setText("GOCSPX-xyz")
+        assert dlg.btn_create.text() == tr("Autorizar com meu Client ID")
+
+        # Mode 1: Manual OAuth Token rejects invalid JSON and accepts valid wrapped JSON
+        tok_idx = dlg.drive_auth_mode_combo.findData("token")
+        dlg.drive_auth_mode_combo.setCurrentIndex(tok_idx)
+        dlg.drive_token_input.setText("invalid-json")
+        with patch.object(QMessageBox, "warning") as mock_warn:
+            dlg.accept()
+            assert mock_warn.called
+        dlg.drive_token_input.setText(wrapped)
+        _, _, tok_params = dlg.get_data()
+        assert tok_params["client_id"] == "123.apps.googleusercontent.com"
+        assert tok_params["client_secret"] == "GOCSPX-xyz"
+        assert '"refresh_token":"1//y"' in tok_params["token"]
+
+        # Mode 2: Service Account rejects OAuth client_secret_*.json and accepts SA JSON
+        sa_idx = dlg.drive_auth_mode_combo.findData("service_account")
+        dlg.drive_auth_mode_combo.setCurrentIndex(sa_idx)
+        oauth_json = tmp_path / "client_secret.json"
+        oauth_json.write_text('{"installed":{"client_id":"123"}}', encoding="utf-8")
+        dlg.drive_sa_file_input.setText(str(oauth_json))
+        with patch.object(QMessageBox, "warning") as mock_warn:
+            dlg.accept()
+            assert mock_warn.called
+            assert "OAuth" in mock_warn.call_args.args[2]
+
+        sa_json = tmp_path / "sa.json"
+        sa_json.write_text('{"type":"service_account","project_id":"p"}', encoding="utf-8")
+        dlg.drive_sa_file_input.setText(str(sa_json))
+        _, _, sa_params = dlg.get_data()
+        assert sa_params == {"service_account_file": str(sa_json)}
+
+        # Switching to non-Drive provider hides all Drive auth widgets and resets button text
+        onedrive_idx = dlg.type_combo.findData("onedrive")
+        dlg.type_combo.setCurrentIndex(onedrive_idx)
+        assert dlg.btn_create.text() == tr("Iniciar Autorização no Browser")
+        assert dlg.drive_auth_mode_combo.isVisibleTo(dlg) is False
+        assert dlg.drive_token_input.isVisibleTo(dlg) is False
+        assert dlg.drive_sa_container.isVisibleTo(dlg) is False
+        assert dlg.drive_auth_hint_widget.isVisibleTo(dlg) is False
+        dlg.close()
