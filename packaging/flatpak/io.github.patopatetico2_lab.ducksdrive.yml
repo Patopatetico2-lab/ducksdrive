@@ -24,7 +24,7 @@ finish-args:
   - --system-talk-name=org.freedesktop.login1
 
 modules:
-  # 1. Motor Rclone oficial (binário estático v1.73.5)
+  # 1. Motor Rclone oficial (compilado a partir do código-fonte v1.76.1)
   - name: rclone
     buildsystem: simple
     build-commands:
@@ -34,8 +34,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/rclone/rclone.git
-        tag: v1.73.5
-        commit: 2c12ca64d451d79252982fcf96b09dff1d55b55e
+        tag: v1.76.1
+        commit: 90b51bb9bccc1df9ab0edb9524b30345315ab00b
       - go.mod.yml
 
   # 2. Ponte FUSE3 para a sandbox Flatpak (redireciona _FUSE_COMMFD ao fusermount3 setuid do host)

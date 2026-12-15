@@ -69,11 +69,12 @@ fi
 
 # Copy rclone statically to the AppDir so it runs anywhere
 echo "Downloading rclone static binary for AppImage..."
-RCLONE_SHA256="932cf4b7484de74d82b4875488e0009469fd21f9904673385184520fe11a1bf0"
-curl -fsSLO https://downloads.rclone.org/v1.73.5/rclone-v1.73.5-linux-amd64.zip
-echo "${RCLONE_SHA256}  rclone-v1.73.5-linux-amd64.zip" | sha256sum -c -
-unzip -j rclone-v1.73.5-linux-amd64.zip rclone-v1.73.5-linux-amd64/rclone -d AppDir/usr/bin/
-rm rclone-v1.73.5-linux-amd64.zip
+RCLONE_VERSION="v1.76.1"
+RCLONE_SHA256="76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31"
+curl -fsSLO "https://downloads.rclone.org/${RCLONE_VERSION}/rclone-${RCLONE_VERSION}-linux-amd64.zip"
+echo "${RCLONE_SHA256}  rclone-${RCLONE_VERSION}-linux-amd64.zip" | sha256sum -c -
+unzip -j "rclone-${RCLONE_VERSION}-linux-amd64.zip" "rclone-${RCLONE_VERSION}-linux-amd64/rclone" -d AppDir/usr/bin/
+rm "rclone-${RCLONE_VERSION}-linux-amd64.zip"
 chmod +x AppDir/usr/bin/rclone
 
 # Copy icons (scalable SVG + 256x256 PNG for .DirIcon and thumbnails)
