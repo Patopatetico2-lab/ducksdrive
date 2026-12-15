@@ -508,6 +508,8 @@ class TestContextMenusAndKeyringEncryption:
         xdg_data = tmp_path / "share"
         nautilus_dir = xdg_data / "nautilus"
         nautilus_dir.mkdir(parents=True)
+        nemo_dir = xdg_data / "nemo"
+        nemo_dir.mkdir(parents=True)
         monkeypatch.setenv("XDG_DATA_HOME", str(xdg_data))
 
         cfg_file = tmp_path / "config.json"
@@ -546,6 +548,10 @@ class TestContextMenusAndKeyringEncryption:
         assert nautilus_link.is_file()
         assert "--action copy-link" in nautilus_link.read_text(encoding="utf-8")
 
+        nemo_link = xdg_data / "nemo" / "actions" / "ducksdrive-copy-link.nemo_action"
+        assert nemo_link.is_file()
+        assert "--action copy-link" in nemo_link.read_text(encoding="utf-8")
+
         with patch("ducksdrive.core.rclone_config.create_public_link", return_value=(True, "https://drive.google.com/x")):
             with patch("ducksdrive.system.filemanager_integration.copy_text_to_clipboard_cli", return_value=True) as mock_clip:
                 with patch("ducksdrive.system.notifications.notify_info"):
@@ -555,3 +561,4 @@ class TestContextMenusAndKeyringEncryption:
         assert filemanager_integration.remove_filemanager_context_menus() is True
         assert not kde_menu.exists()
         assert not nautilus_link.exists()
+        assert not nemo_link.exists()

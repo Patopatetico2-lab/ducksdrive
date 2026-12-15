@@ -342,6 +342,11 @@ def _get_nautilus_scripts_dir() -> str:
     return os.path.join(xdg_data, "nautilus", "scripts")
 
 
+def _get_nemo_actions_dir() -> str:
+    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    return os.path.join(xdg_data, "nemo", "actions")
+
+
 def _strip_autostart_flag(exec_cmd: str) -> str:
     if exec_cmd.endswith(" --autostart"):
         return exec_cmd[: -len(" --autostart")]
@@ -502,11 +507,57 @@ def install_filemanager_context_menus() -> bool:
                 logger.debug("Failed to install Nautilus script %s: %s", s_path, exc)
                 ok = False
 
+    nemo_dir = _get_nemo_actions_dir()
+    nemo_base = os.path.dirname(nemo_dir)
+    if os.path.isdir(nemo_base) or shutil.which("nemo") is not None:
+        nemo_defs = [
+            (
+                os.path.join(nemo_dir, "ducksdrive-copy-link.nemo_action"),
+                (
+                    "[Nemo Action]\n"
+                    "Active=true\n"
+                    f"Name={copy_label}\n"
+                    f"Exec={base_exec} --action copy-link \"%F\"\n"
+                    f"Icon-Name={icon_path}\n"
+                    "Selection=s\n"
+                    "Extensions=any;\n"
+                    "Quote=double\n"
+                ),
+            ),
+            (
+                os.path.join(nemo_dir, "ducksdrive-open-web.nemo_action"),
+                (
+                    "[Nemo Action]\n"
+                    "Active=true\n"
+                    f"Name={web_label}\n"
+                    f"Exec={base_exec} --action open-web \"%F\"\n"
+                    f"Icon-Name={icon_path}\n"
+                    "Selection=s\n"
+                    "Extensions=any;\n"
+                    "Quote=double\n"
+                ),
+            ),
+        ]
+        for a_path, a_body in nemo_defs:
+            try:
+                needs_write = True
+                if os.path.exists(a_path):
+                    try:
+                        with open(a_path, "r", encoding="utf-8") as f:
+                            needs_write = f.read() != a_body
+                    except OSError:
+                        needs_write = True
+                if needs_write:
+                    _atomic_write_text(a_path, a_body)
+            except Exception as exc:
+                logger.debug("Failed to install Nemo action %s: %s", a_path, exc)
+                ok = False
+
     return ok
 
 
 def remove_filemanager_context_menus() -> bool:
-    """Removes DucksDrive KDE Dolphin service menus and GNOME Nautilus scripts."""
+    """Removes DucksDrive KDE Dolphin service menus, GNOME Nautilus scripts, and Cinnamon Nemo actions."""
     ok = True
     for p in _get_kde_servicemenu_paths():
         if os.path.exists(p):
@@ -527,6 +578,15 @@ def remove_filemanager_context_menus() -> bool:
                         ok = False
         except OSError:
             ok = False
+
+    nemo_dir = _get_nemo_actions_dir()
+    for fname in ("ducksdrive-copy-link.nemo_action", "ducksdrive-open-web.nemo_action"):
+        n_path = os.path.join(nemo_dir, fname)
+        if os.path.exists(n_path):
+            try:
+                os.remove(n_path)
+            except OSError:
+                ok = False
     return ok
 
 

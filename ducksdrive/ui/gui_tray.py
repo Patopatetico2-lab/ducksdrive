@@ -163,6 +163,8 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self.setToolTip(f"{APP_NAME}: {tr('Desconectado')}")
         self._pending_remote_name: Optional[str] = None
         self._pending_remote_path: str = ""
+        self._pending_remote_type: str = ""
+        self._newly_created_remotes: set[str] = set()
         self._creation_thread: Optional[RemoteCreationThread] = None
         self._old_creation_threads: list[RemoteCreationThread] = []
         self._settings_dialog: Optional[SettingsDialog] = None
@@ -420,6 +422,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
             names = result if isinstance(result, list) else (self._remotes_cache or [])
             changed = names != self._remotes_cache
             self._remotes_cache = names
+            self.status_popup.set_configured_remotes(names)
             if changed:
                 self._populate_remotes_menu()
             if callback is not None:
@@ -884,13 +887,13 @@ class RcloneTrayIcon(QSystemTrayIcon):
                     )
                     remote_menu.addAction(action_copy_link)
                 else:
-                    action_mount = QAction(tr("Montar"), remote_menu)
+                    action_mount = QAction(tr("Conectar"), remote_menu)
                     action_mount.triggered.connect(
                         lambda checked=False, r=remote: self._mount_remote(r, read_only=False)
                     )
                     remote_menu.addAction(action_mount)
 
-                    action_mount_ro = QAction(tr("Montar (Somente Leitura)"), remote_menu)
+                    action_mount_ro = QAction(tr("Conectar (Somente Leitura)"), remote_menu)
                     action_mount_ro.triggered.connect(
                         lambda checked=False, r=remote: self._mount_remote(r, read_only=True)
                     )
@@ -1062,11 +1065,52 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 d = self.daemons.get(clean_remote)
                 mp = d.mount_point if d else os.path.expanduser(f"~/CloudDrives/{clean_remote}")
                 notify_mount_success(clean_remote, mp, fallback_tray=self if self.tray_available else None)
+                if clean_remote in self._newly_created_remotes:
+                    self._newly_created_remotes.discard(clean_remote)
+                    QTimer.singleShot(300, lambda path=mp: open_local_folder(path))
         elif state == "error":
             self.update_tray_icon("error")
         elif not any(d.state == "error" for d in self.daemons.values()):
             if not any(self._remote_syncing_state.values()):
                 self.update_tray_icon("idle")
+
+    @staticmethod
+    def _humanize_mount_error(error: str) -> str:
+        low = (error or "").lower()
+        if any(kw in low for kw in ("fusermount", "fuse:", "/dev/fuse", "failed to mount fuse")):
+            return tr(
+                "Não foi possível criar a pasta virtual porque o componente FUSE3 não está disponível no sistema (instale o pacote 'fuse3')."
+            )
+        if any(
+            kw in low
+            for kw in ("device or resource busy", "transport endpoint is not connected", "already mounted")
+        ):
+            return tr(
+                "A pasta local desta nuvem já está em uso ou ficou presa. Feche as janelas abertas dessa pasta e tente conectar novamente."
+            )
+        if any(
+            kw in low
+            for kw in (
+                "no such host",
+                "network is unreachable",
+                "temporary failure in name resolution",
+                "dial tcp",
+                "i/o timeout",
+                "connection refused",
+            )
+        ):
+            return tr(
+                "Sem conexão com a internet ou com o servidor da nuvem. Verifique sua rede e tente novamente."
+            )
+        if any(kw in low for kw in ("rate_limit", "user rate limit", "ratelimitexceeded", "403")):
+            return tr(
+                "O provedor limitou temporariamente as conexões (Erro 403). No Google Drive, configure seu próprio Client ID nas Configurações da Nuvem."
+            )
+        if "directory not empty" in low:
+            return tr(
+                "A pasta local escolhida já possui arquivos. Escolha uma pasta vazia nas Configurações da Nuvem."
+            )
+        return tr("Não foi possível conectar a nuvem. Clique em 'Mostrar detalhes' para ver a mensagem técnica.")
 
     @Slot(str)
     def _on_mount_error(self, error: str) -> None:
@@ -1115,7 +1159,15 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 self._reauthorize_oauth(remote_name)
             return
 
-        QMessageBox.critical(None, tr("Erro de Montagem"), tr(error))
+        err_box = QMessageBox(
+            QMessageBox.Icon.Critical,
+            tr("Erro ao Conectar Nuvem"),
+            self._humanize_mount_error(error),
+            QMessageBox.StandardButton.Ok,
+            parent=None,
+        )
+        err_box.setDetailedText(error)
+        err_box.exec()
 
     def _set_status_and_tooltip(self, status_text: Optional[str] = None, tooltip_text: Optional[str] = None) -> None:
         """Updates menu status action text and tray tooltip only when changed to avoid redundant DBus IPC."""
@@ -1595,7 +1647,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
             self.refresh_remotes()
             QMessageBox.critical(None, tr("Erro"), tr("Falha ao remover a nuvem '%s'.") % remote)
 
-    def _show_new_remote_dialog(self) -> None:
+    def _show_new_remote_dialog(self, _checked: bool = False) -> None:
         """Handles the flow for creating a new remote via background thread."""
         if hasattr(self, "_new_remote_dialog") and self._new_remote_dialog is not None and self._new_remote_dialog.isVisible():
             self._new_remote_dialog.raise_()
@@ -1605,10 +1657,38 @@ class RcloneTrayIcon(QSystemTrayIcon):
             self._progress_box.raise_()
             self._progress_box.activateWindow()
             return
-        self.refresh_remotes(self._open_new_remote_dialog)
+        self.refresh_remotes(lambda names: self._open_new_remote_dialog(names))
 
-    def _open_new_remote_dialog(self, existing_names: list[str]) -> None:
+    def _reopen_new_remote_with_options(
+        self,
+        prefill_name: str = "",
+        prefill_type: str = "",
+        expand_drive_advanced: bool = False,
+    ) -> None:
+        """Reopens the wizard pre-populated (e.g. expanded Drive Client ID fields after 403)."""
+        self.refresh_remotes(
+            lambda names: self._open_new_remote_dialog(
+                names,
+                prefill_name=prefill_name,
+                prefill_type=prefill_type,
+                expand_drive_advanced=expand_drive_advanced,
+            )
+        )
+
+    def _open_new_remote_dialog(
+        self,
+        existing_names: list[str],
+        prefill_name: str = "",
+        prefill_type: str = "",
+        expand_drive_advanced: bool = False,
+    ) -> None:
         dialog = NewRemoteDialog(parent=None, existing_names=existing_names)
+        if prefill_name or prefill_type or expand_drive_advanced:
+            dialog.prefill(
+                name=prefill_name,
+                rtype=prefill_type,
+                expand_drive_advanced=expand_drive_advanced,
+            )
         self._new_remote_dialog = dialog
         dialog.setWindowFlags(dialog.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         dialog.raise_()
@@ -1621,6 +1701,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
 
             self._pending_remote_name = name
             self._pending_remote_path = dialog.get_remote_path()
+            self._pending_remote_type = rtype
             if hasattr(self, "_creation_thread") and self._creation_thread is not None:
                 old_t = self._creation_thread
                 for sig, slot in (
@@ -1719,16 +1800,42 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 pending_path = getattr(self, "_pending_remote_path", "")
                 self._pending_remote_name = None
                 self._pending_remote_path = ""
+                self._pending_remote_type = ""
                 if pending_path:
                     save_remote_config(remote_name, {"remote_path": pending_path})
 
+                self._newly_created_remotes.add(remote_name.rstrip(":"))
                 # Mount the newly configured cloud drive in background without disconnecting others
                 QTimer.singleShot(1000, lambda: self._mount_remote(remote_name))
             else:
                 self._pending_remote_path = ""
+                self._pending_remote_type = ""
         else:
+            failed_name = self._pending_remote_name or ""
+            failed_type = self._pending_remote_type
             self._pending_remote_name = None
             self._pending_remote_path = ""
+            self._pending_remote_type = ""
             self.refresh_remotes()
             if not getattr(self._creation_thread, "is_cancelled", False):
-                QMessageBox.critical(None, tr("Falha na Configuração"), message)
+                if failed_type == "drive" and ("403" in message or "access_denied" in message.lower()):
+                    box = QMessageBox(
+                        QMessageBox.Icon.Warning,
+                        tr("Google bloqueou o login padrão (Erro 403)"),
+                        message,
+                        parent=None,
+                    )
+                    btn_retry = box.addButton(tr("Configurar com meu Client ID"), QMessageBox.ButtonRole.AcceptRole)
+                    btn_close = box.addButton(tr("Fechar"), QMessageBox.ButtonRole.RejectRole)
+                    box.setDefaultButton(btn_retry)
+                    box.setEscapeButton(btn_close)
+                    box.exec()
+                    if box.clickedButton() is btn_retry:
+                        QTimer.singleShot(
+                            0,
+                            lambda n=failed_name: self._reopen_new_remote_with_options(
+                                n, "drive", expand_drive_advanced=True
+                            ),
+                        )
+                else:
+                    QMessageBox.critical(None, tr("Falha na Configuração"), message)

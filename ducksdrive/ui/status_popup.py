@@ -131,6 +131,7 @@ class StatusPopup(QWidget):
         self._theme_pref: Optional[str] = None
         self._applied_theme_state: Optional[tuple[bool, str, str]] = None
         self._latest_stats: Optional[StatsData] = None
+        self._configured_remotes: list[str] = []
         self._remote_speed_history: dict[str, deque[float]] = {}
         self._drag_pos: Optional[QPoint] = None
         self._user_moved = False
@@ -138,6 +139,7 @@ class StatusPopup(QWidget):
         self._init_ui()
         self.apply_theme()
         self.update_mounted_remotes()
+        self._sync_details_visibility()
         for r, d in list(self.daemons.items()):
             self._connect_daemon_signals(r, d)
 
@@ -200,6 +202,23 @@ class StatusPopup(QWidget):
         self.daemons[clean] = daemon
         self._connect_daemon_signals(clean, daemon)
         self.update_mounted_remotes()
+
+    def set_configured_remotes(self, names: list[str]) -> None:
+        """Synchronizes all configured cloud names so unmounted clouds appear in the selector."""
+        self._configured_remotes = [n.rstrip(":") for n in names if n and n.rstrip(":")]
+        self.update_mounted_remotes()
+        self._apply_pause_button_ui()
+        active_d = self.get_active_daemon()
+        if not (active_d and active_d.is_running()):
+            if not self._has_any_known_remote():
+                self.empty_label.setText(
+                    tr("Nenhuma nuvem configurada ainda.\nClique em '+ Adicionar Nuvem' abaixo para começar.")
+                )
+            else:
+                self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
+
+    def _has_any_known_remote(self) -> bool:
+        return bool(self._configured_remotes or self.daemons or (self._fallback_daemon and self._fallback_daemon.current_remote))
 
     def remove_daemon(self, remote_name: str) -> None:
         """Removes a deleted remote's daemon and telemetry caches from the popup."""
@@ -356,16 +375,18 @@ class StatusPopup(QWidget):
         self.combo_bwlimit.currentIndexChanged.connect(self._on_quick_bwlimit_changed)
         controls_grid.addWidget(self.combo_bwlimit, 0, 1, 1, 2)
 
-        self.lbl_vfs_title = QLabel(tr("VFS SSD:"))
-        self.lbl_vfs_title.setFixedWidth(56)
+        self.lbl_vfs_title = QLabel(tr("Cache no PC:"))
+        self.lbl_vfs_title.setFixedWidth(74)
         controls_grid.addWidget(self.lbl_vfs_title, 1, 0)
 
-        self.lbl_vfs_info = QLabel(tr("0 B no SSD • 0 na fila"))
+        self.lbl_vfs_info = QLabel(tr("0 B em cache • 0 na fila"))
         controls_grid.addWidget(self.lbl_vfs_info, 1, 1)
 
-        self.btn_clear_inactive = QPushButton(tr("Limpar Inativo"))
+        self.btn_clear_inactive = QPushButton(tr("Liberar Memória"))
         self.btn_clear_inactive.setToolTip(
-            tr("Liberar metadados de pastas inativas da memória RAM (vfs/forget). Para limpar o SSD, use Configurações -> Limpar Cache Agora.")
+            tr(
+                "Libera memória de pastas inativas sem desconectar. Para esvaziar arquivos do cache no disco, use Configurações -> Limpar Cache Agora."
+            )
         )
         self.btn_clear_inactive.setFixedHeight(24)
         self.btn_clear_inactive.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -374,6 +395,14 @@ class StatusPopup(QWidget):
 
         self.bw_layout = controls_grid
         self.vfs_layout = controls_grid
+
+        self.btn_toggle_details = QPushButton(tr("▸ Detalhes de velocidade e cache"))
+        self.btn_toggle_details.setCheckable(True)
+        self.btn_toggle_details.setChecked(False)
+        self.btn_toggle_details.setFlat(True)
+        self.btn_toggle_details.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_details.toggled.connect(self._on_details_toggled)
+        main_layout.addWidget(self.btn_toggle_details)
         main_layout.addWidget(self.controls_card)
 
         # Separator line
@@ -401,12 +430,14 @@ class StatusPopup(QWidget):
 
         self.empty_label = QLabel(tr("Nenhum arquivo sendo transferido"))
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setWordWrap(True)
         self.scroll_layout.insertWidget(0, self.empty_label)
 
         main_layout.addWidget(self.scroll_area)
 
-        # 5. Metrics & Chart
-        metrics_layout = QHBoxLayout()
+        # 5. Metrics & Chart (hidden when idle unless user expands Details)
+        self.metrics_container = QWidget()
+        metrics_layout = QHBoxLayout(self.metrics_container)
         metrics_layout.setContentsMargins(2, 0, 2, 0)
         self.speed_title_label = QLabel(tr("Velocidade:"))
         self.speed_value = QLabel("0.00 MB/s")
@@ -417,7 +448,7 @@ class StatusPopup(QWidget):
         metrics_layout.addStretch()
         metrics_layout.addWidget(self.eta_title_label)
         metrics_layout.addWidget(self.eta_value)
-        main_layout.addLayout(metrics_layout)
+        main_layout.addWidget(self.metrics_container)
 
         self.chart_widget = SpeedChartWidget()
         main_layout.addWidget(self.chart_widget)
@@ -448,7 +479,7 @@ class StatusPopup(QWidget):
         self.btn_refresh.setFixedHeight(30)
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_refresh.setEnabled(False)
-        self.btn_refresh.setToolTip(tr("Recarregar cache de pastas (vfs/refresh)"))
+        self.btn_refresh.setToolTip(tr("Procurar alterações feitas na nuvem por outros dispositivos"))
         self.btn_refresh.clicked.connect(self._refresh_vfs)
         secondary_actions.addWidget(self.btn_refresh, 2)
 
@@ -457,7 +488,7 @@ class StatusPopup(QWidget):
         self.btn_turbo.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_turbo.setEnabled(False)
         self.btn_turbo.setToolTip(
-            tr("Transferência Turbo Paralela (baixar ou enviar pastas com múltiplos fluxos simultâneos)")
+            tr("Enviar ou baixar pastas grandes com velocidade máxima")
         )
         self.btn_turbo.clicked.connect(self._open_turbo_transfer)
         secondary_actions.addWidget(self.btn_turbo, 2)
@@ -598,6 +629,9 @@ class StatusPopup(QWidget):
         self.quota_label.setStyleSheet(f"font-size: 8pt; color: {muted};")
         self.empty_label.setStyleSheet(f"color: {empty_col}; font-style: italic; padding: 12px 0;")
         self.sep_line.setStyleSheet(f"background-color: {sep_col}; max-height: 1px;")
+        self.btn_toggle_details.setStyleSheet(
+            f"QPushButton {{ text-align: left; border: none; padding: 2px 0; font-size: 8.5pt; color: {muted}; }}"
+        )
         self.speed_title_label.setStyleSheet(f"font-size: 9pt; color: {muted};")
         self.eta_title_label.setStyleSheet(f"font-size: 9pt; color: {muted};")
         self.speed_value.setStyleSheet(f"font-size: 10pt; font-weight: bold; color: {speed_col};")
@@ -779,22 +813,37 @@ class StatusPopup(QWidget):
                 self.combo_bwlimit.addItem(tr("Personalizado (%s)") % current_rate, current_rate)
                 self.combo_bwlimit.setCurrentIndex(self.combo_bwlimit.count() - 1)
         self.combo_bwlimit.blockSignals(False)
-        self.lbl_vfs_title.setText(tr("VFS SSD:"))
-        self.btn_clear_inactive.setText(tr("Limpar Inativo"))
+        self.lbl_vfs_title.setText(tr("Cache no PC:"))
+        self.btn_clear_inactive.setText(tr("Liberar Memória"))
         self.btn_clear_inactive.setToolTip(
-            tr("Liberar metadados de pastas inativas da memória RAM (vfs/forget). Para limpar o SSD, use Configurações -> Limpar Cache Agora.")
+            tr(
+                "Libera memória de pastas inativas sem desconectar. Para esvaziar arquivos do cache no disco, use Configurações -> Limpar Cache Agora."
+            )
+        )
+        self.btn_toggle_details.setText(
+            tr("▾ Ocultar detalhes")
+            if self.btn_toggle_details.isChecked()
+            else tr("▸ Detalhes de velocidade e cache")
         )
         self.update_mounted_remotes()
         self._apply_pause_button_ui()
-        self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
+        if not (active_d := self.get_active_daemon()) or not active_d.is_running():
+            if not self._has_any_known_remote():
+                self.empty_label.setText(
+                    tr("Nenhuma nuvem configurada ainda.\nClique em '+ Adicionar Nuvem' abaixo para começar.")
+                )
+            else:
+                self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
+        else:
+            self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
         self.speed_title_label.setText(tr("Velocidade:"))
         self.eta_title_label.setText(tr("Restam:"))
         self.btn_open.setText(tr("Abrir Pasta Local"))
         self.btn_refresh.setText(tr("Atualizar"))
-        self.btn_refresh.setToolTip(tr("Recarregar cache de pastas (vfs/refresh)"))
+        self.btn_refresh.setToolTip(tr("Procurar alterações feitas na nuvem por outros dispositivos"))
         self.btn_turbo.setText(tr("⚡ Turbo"))
         self.btn_turbo.setToolTip(
-            tr("Transferência Turbo Paralela (baixar ou enviar pastas com múltiplos fluxos simultâneos)")
+            tr("Enviar ou baixar pastas grandes com velocidade máxima")
         )
         if self._latest_stats is not None and self._latest_stats.is_online and self._latest_stats.errors_count > 0:
             self.btn_error_banner.setText(
@@ -822,23 +871,47 @@ class StatusPopup(QWidget):
         if self.isVisible():
             self.chart_widget.update()
 
+    def _on_details_toggled(self, expanded: bool) -> None:
+        self.btn_toggle_details.setText(
+            tr("▾ Ocultar detalhes") if expanded else tr("▸ Detalhes de velocidade e cache")
+        )
+        self._sync_details_visibility()
+        self.adjustSize()
+
+    def _sync_details_visibility(self) -> None:
+        expanded = self.btn_toggle_details.isChecked()
+        has_active = bool(
+            self._latest_stats is not None
+            and self._latest_stats.is_online
+            and self._latest_stats.active_transfers
+        )
+        self.controls_card.setVisible(expanded)
+        self.sep_line.setVisible(expanded)
+        self.metrics_container.setVisible(expanded or has_active)
+        self.chart_widget.setVisible(expanded or has_active)
+
     def update_mounted_remotes(self, active_remotes: Optional[list[str]] = None) -> None:
-        """Updates the cloud selector combo box with mounted/active remotes."""
+        """Updates the cloud selector combo box with mounted/active and configured remotes."""
         self.remote_combo.blockSignals(True)
         self.remote_combo.clear()
 
         if active_remotes is not None:
-            remotes_to_show = [r.rstrip(":") for r in active_remotes]
+            base_remotes = [r.rstrip(":") for r in active_remotes if r and r.rstrip(":")]
         else:
-            remotes_to_show = [
+            base_remotes = [
                 r for r, d in self.daemons.items() if d.is_running() or d.state in ("mounted", "starting")
             ]
 
-        if not remotes_to_show:
-            remotes_to_show = list(self.daemons.keys())
+        remotes_to_show: list[str] = []
+        seen: set[str] = set()
+        for r in base_remotes + list(self.daemons.keys()) + self._configured_remotes:
+            clean_r = r.rstrip(":")
+            if clean_r and clean_r not in seen:
+                seen.add(clean_r)
+                remotes_to_show.append(clean_r)
 
         if not remotes_to_show:
-            self.remote_combo.addItem(tr("(Nenhuma nuvem conectada)"), "")
+            self.remote_combo.addItem(tr("(Nenhuma nuvem configurada)"), "")
             self.remote_combo.setEnabled(False)
             self.btn_remote_settings.setEnabled(False)
         else:
@@ -847,7 +920,7 @@ class StatusPopup(QWidget):
             for r in remotes_to_show:
                 d = self.daemons.get(r)
                 is_active = d.is_running() if d else False
-                badge = f"● {r} (" + tr("Ativo") + ")" if is_active else r
+                badge = f"● {r} (" + tr("Conectado") + ")" if is_active else r
                 self.remote_combo.addItem(badge, r)
 
             target = self.current_remote_name or remotes_to_show[0]
@@ -1067,7 +1140,10 @@ class StatusPopup(QWidget):
                 self.btn_pause.setText(tr("Desconectando..."))
                 self.btn_pause.setEnabled(False)
             else:
-                self.btn_pause.setText(tr("Conectar / Reconectar"))
+                if not self._has_any_known_remote():
+                    self.btn_pause.setText(tr("+ Adicionar Nuvem"))
+                else:
+                    self.btn_pause.setText(tr("Conectar / Reconectar"))
                 self.btn_pause.setEnabled(True)
             self.btn_pause.setStyleSheet(f"""
                 QPushButton {{
@@ -1154,6 +1230,8 @@ class StatusPopup(QWidget):
             names = remotes if isinstance(remotes, list) else []
             if not names:
                 self._apply_pause_button_ui()
+                if self._tray is not None and hasattr(self._tray, "_show_new_remote_dialog"):
+                    self._tray._show_new_remote_dialog()
                 return
             selected = (self.current_remote_name or "").rstrip(":")
             current = (self.daemon.current_remote or "").rstrip(":")
@@ -1265,6 +1343,7 @@ class StatusPopup(QWidget):
 
     def _render_stats(self, stats: StatsData) -> None:
         """Renders the telemetry snapshot into visible popup widgets."""
+        self._latest_stats = stats
         def _item_widget(index: int) -> Optional[QWidget]:
             item = self.scroll_layout.itemAt(index)
             return item.widget() if item is not None else None
@@ -1374,7 +1453,12 @@ class StatusPopup(QWidget):
                         self.scroll_layout.removeWidget(extra_recent)
                         extra_recent.deleteLater()
                 else:
-                    self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
+                    if not self._has_any_known_remote():
+                        self.empty_label.setText(
+                            tr("Nenhuma nuvem configurada ainda.\nClique em '+ Adicionar Nuvem' abaixo para começar.")
+                        )
+                    else:
+                        self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
                     clear_transfers()
         else:
             self.title_label.setText("<b>DucksDrive</b>")
@@ -1395,9 +1479,16 @@ class StatusPopup(QWidget):
             self.lbl_vfs_info.setText(tr("Desconectado"))
             self.lbl_inhibitor_banner.hide()
             self.btn_error_banner.hide()
+            if not self._has_any_known_remote():
+                self.empty_label.setText(
+                    tr("Nenhuma nuvem configurada ainda.\nClique em '+ Adicionar Nuvem' abaixo para começar.")
+                )
+            else:
+                self.empty_label.setText(tr("Nenhum arquivo sendo transferido"))
             clear_transfers()
 
         self._apply_pause_button_ui()
+        self._sync_details_visibility()
         is_run = self.daemon.is_running()
         self.btn_open.setEnabled(is_run)
         self.btn_refresh.setEnabled(is_run)
@@ -1572,7 +1663,7 @@ class StatusPopup(QWidget):
 
         def _restore_clear_label() -> None:
             try:
-                self.btn_clear_inactive.setText(tr("Limpar Inativo"))
+                self.btn_clear_inactive.setText(tr("Liberar Memória"))
             except (RuntimeError, AttributeError):
                 pass
 
@@ -1584,9 +1675,9 @@ class StatusPopup(QWidget):
                     self.btn_clear_inactive.setText(tr("✓ Limpo"))
                     QTimer.singleShot(2000, _restore_clear_label)
                 else:
-                    self.btn_clear_inactive.setText(tr("Limpar Inativo"))
+                    self.btn_clear_inactive.setText(tr("Liberar Memória"))
             else:
-                self.btn_clear_inactive.setText(tr("Limpar Inativo"))
+                self.btn_clear_inactive.setText(tr("Liberar Memória"))
                 self.btn_clear_inactive.setEnabled(False)
 
         self._pause_runner.submit(rc_vfs_forget, creds, callback=_done)

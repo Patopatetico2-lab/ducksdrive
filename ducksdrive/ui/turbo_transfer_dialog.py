@@ -183,7 +183,7 @@ class TurboTransferDialog(QDialog):
         self._worker: Optional[TurboTransferWorker] = None
         self._refresh_runner = TaskRunner(self)
 
-        self.setWindowTitle(tr("⚡ Transferência Turbo Paralela (%s)") % self.remote_name)
+        self.setWindowTitle(tr("⚡ Transferência Rápida de Pastas (%s)") % self.remote_name)
         self.setMinimumWidth(520)
         self.setAcceptDrops(True)
         self._init_ui()
@@ -210,9 +210,8 @@ class TurboTransferDialog(QDialog):
 
         info_lbl = QLabel(
             tr(
-                "Transfere pastas diretamente com múltiplos fluxos paralelos (--transfers + --multi-thread-streams), "
-                "ideal para lotes com centenas de arquivos ou arquivos gigantes sem o gargalo sequencial do FUSE. "
-                "Dica: arraste e solte uma pasta sobre esta janela para preencher o caminho."
+                "Envie ou baixe pastas grandes com centenas de arquivos de uma só vez na velocidade máxima da sua internet. "
+                "Dica: arraste uma pasta para esta janela para preencher o caminho."
             )
         )
         info_lbl.setWordWrap(True)
@@ -223,8 +222,8 @@ class TurboTransferDialog(QDialog):
         form.setSpacing(8)
 
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem(tr("↓ Baixar da Nuvem para o PC (Download Paralelo)"), "download")
-        self.mode_combo.addItem(tr("↑ Enviar do PC para a Nuvem (Upload Paralelo)"), "upload")
+        self.mode_combo.addItem(tr("↓ Baixar da Nuvem para o PC"), "download")
+        self.mode_combo.addItem(tr("↑ Enviar do PC para a Nuvem"), "upload")
         form.addRow(tr("Direção:"), self.mode_combo)
 
         cloud_row = QHBoxLayout()
@@ -250,7 +249,7 @@ class TurboTransferDialog(QDialog):
         self.transfers_spin.setValue(8)
         form.addRow(tr("Arquivos Simultâneos:"), self.transfers_spin)
 
-        self.bwlimit_checkbox = QCheckBox(tr("Respeitar limite de banda configurado (--bwlimit)"))
+        self.bwlimit_checkbox = QCheckBox(tr("Respeitar limite de velocidade configurado no aplicativo"))
         form.addRow("", self.bwlimit_checkbox)
         layout.addLayout(form)
 

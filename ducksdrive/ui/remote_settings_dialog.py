@@ -15,8 +15,6 @@ import re
 import shlex
 from typing import Optional
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -37,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from ducksdrive.i18n import tr
+from ducksdrive.ui.new_remote_dialog import show_google_client_id_guide
 from ducksdrive.core.rclone_config import (
     TaskRunner,
     get_drive_client_credentials,
@@ -137,21 +136,30 @@ class RemoteSettingsDialog(QDialog):
         self.btn_browse.clicked.connect(self._on_browse_mount_point)
         mp_row.addWidget(self.mount_path_edit)
         mp_row.addWidget(self.btn_browse)
-        mount_layout.addRow(tr("Ponto de Montagem Personalizado:"), mp_row)
+        mount_layout.addRow(tr("Pasta Local Personalizada:"), mp_row)
 
         self.remote_path_edit = QLineEdit()
         self.remote_path_edit.setPlaceholderText(tr("Opcional — ex: meu-bucket, Public ou Documentos"))
         mount_layout.addRow(tr("Bucket / Subpasta Remota:"), self.remote_path_edit)
 
-        self.ro_checkbox = QCheckBox(tr("Montar sempre como Somente Leitura (--read-only)"))
+        self.ro_checkbox = QCheckBox(tr("Conectar sempre como Somente Leitura (protege contra alterações)"))
         mount_layout.addRow("", self.ro_checkbox)
 
         self.auto_mount_checkbox = QCheckBox(tr("Montar automaticamente ao iniciar o DucksDrive"))
         mount_layout.addRow("", self.auto_mount_checkbox)
+
+        self.shared_with_me_check: Optional[QCheckBox] = None
+        if self.remote_type == "drive":
+            self.shared_with_me_check = QCheckBox(
+                tr("Mostrar APENAS 'Compartilhados comigo' (oculta os arquivos do 'Meu Drive')")
+            )
+            self.shared_with_me_check.toggled.connect(self._toggle_shared_with_me)
+            mount_layout.addRow("", self.shared_with_me_check)
+
         groups_layout.addWidget(mount_group)
 
         # Group 2: Custom Flags
-        flags_group = QGroupBox(tr("Flags e Parâmetros Avançados do Rclone"))
+        flags_group = QGroupBox(tr("Parâmetros Avançados do Rclone (Opcional)"))
         flags_layout = QVBoxLayout(flags_group)
         flags_layout.setSpacing(8)
 
@@ -159,17 +167,8 @@ class RemoteSettingsDialog(QDialog):
         self.flags_edit.setPlaceholderText(tr("ex: --drive-shared-with-me --fast-list"))
         flags_layout.addWidget(self.flags_edit)
 
-        self.shared_with_me_check: Optional[QCheckBox] = None
-        # Special helper for Google Drive
-        if self.remote_type == "drive":
-            self.shared_with_me_check = QCheckBox(
-                tr("Incluir pastas compartilhadas comigo (--drive-shared-with-me)")
-            )
-            self.shared_with_me_check.toggled.connect(self._toggle_shared_with_me)
-            flags_layout.addWidget(self.shared_with_me_check)
-
         hint_label = QLabel(
-            tr("Dica: As flags informadas serão adicionadas ao comando rclone mount específico deste drive.")
+            tr("Apenas para usuários avançados: parâmetros extras passados ao conectar esta nuvem.")
         )
         hint_label.setStyleSheet("font-size: 8pt; color: #7f8c8d; font-style: italic;")
         hint_label.setWordWrap(True)
@@ -205,9 +204,7 @@ class RemoteSettingsDialog(QDialog):
             guide_row = QHBoxLayout()
             guide_row.addStretch()
             self.btn_client_id_guide = QPushButton(tr("Como criar meu Client ID..."))
-            self.btn_client_id_guide.clicked.connect(
-                lambda: QDesktopServices.openUrl(QUrl("https://rclone.org/drive/#making-your-own-client-id"))
-            )
+            self.btn_client_id_guide.clicked.connect(lambda: show_google_client_id_guide(self))
             guide_row.addWidget(self.btn_client_id_guide)
             oauth_layout.addLayout(guide_row)
             groups_layout.addWidget(oauth_group)
@@ -316,7 +313,7 @@ class RemoteSettingsDialog(QDialog):
             return
         if has_custom:
             self.drive_oauth_status_label.setText(
-                tr("✓ Client ID próprio configurado (Pacer rápido ativo: 10ms / Chunks 64M).")
+                tr("✓ Usando seu próprio Client ID do Google (velocidade máxima ativada).")
             )
             self.drive_oauth_status_label.setStyleSheet(
                 "font-size: 8.5pt; font-weight: bold; color: #27ae60;"
@@ -324,7 +321,7 @@ class RemoteSettingsDialog(QDialog):
         else:
             self.drive_oauth_status_label.setText(
                 tr(
-                    "⚠️ Usando Client ID compartilhado do Rclone (sujeito a pausas de 30-50s por rate-limit da API e descontinuação em 2026). Configure seu próprio Client ID abaixo para máxima velocidade."
+                    "Usando login compartilhado padrão (pode sofrer lentidão ou erro 403 do Google). Configurar seu próprio Client ID abaixo deixa o Drive bem mais rápido."
                 )
             )
             self.drive_oauth_status_label.setStyleSheet(

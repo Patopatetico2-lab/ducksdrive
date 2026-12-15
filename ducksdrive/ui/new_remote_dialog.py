@@ -5,6 +5,7 @@ ducksdrive/ui/new_remote_dialog.py - Wizard dialog for creating a new Rclone clo
 import json
 import os
 import re
+import unicodedata
 from typing import Optional
 
 from PySide6.QtCore import QUrl
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -27,6 +29,60 @@ from PySide6.QtWidgets import (
 from ducksdrive.core.rclone_config import S3_PROVIDER_PRESETS, SUPPORTED_REMOTE_TYPES
 from ducksdrive.core.rclone_settings import apply_app_theme, load_config
 from ducksdrive.i18n import tr
+
+_DEFAULT_REMOTE_NAMES: dict[str, str] = {
+    "drive": "GoogleDrive",
+    "onedrive": "OneDrive",
+    "dropbox": "Dropbox",
+    "protondrive": "ProtonDrive",
+    "mega": "Mega",
+    "box": "Box",
+    "pcloud": "pCloud",
+    "s3": "S3",
+    "b2": "BackblazeB2",
+    "webdav": "Nextcloud",
+    "smb": "NAS",
+    "ftp": "FTP",
+    "sftp": "SFTP",
+    "crypt": "Cofre",
+}
+
+_POPULAR_PROVIDER_TYPES = ("drive", "onedrive", "dropbox", "protondrive", "mega", "box", "pcloud")
+
+
+def sanitize_remote_name(raw: str) -> str:
+    """Normalizes spaces and Unicode accents into a clean rclone-safe remote name."""
+    cleaned = (raw or "").strip().rstrip(":")
+    decomposed = unicodedata.normalize("NFKD", cleaned)
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"\s+", "_", ascii_only)
+
+
+def show_google_client_id_guide(parent: Optional[QWidget] = None) -> None:
+    """Shows a beginner-friendly Portuguese step-by-step guide to create a Google Drive Client ID."""
+    box = QMessageBox(
+        QMessageBox.Icon.Information,
+        tr("Como criar seu Client ID do Google Drive"),
+        tr(
+            "Siga estes 4 passos no Google Cloud Console para ter seu próprio login (mais rápido e sem Erro 403):\n\n"
+            "1. Crie um Novo Projeto e ative a 'Google Drive API' (APIs e Serviços → Biblioteca).\n"
+            "2. Em 'Tela de permissão OAuth', escolha 'Externo', preencha seu e-mail e adicione o SEU PRÓPRIO Gmail em 'Usuários de teste' (isso evita o Erro 403!).\n"
+            "3. Em 'Credenciais → Criar credenciais → ID do cliente OAuth', escolha 'App para computador' (Desktop app).\n"
+            "4. Copie o Client ID e o Client Secret gerados e cole aqui no DucksDrive."
+        ),
+        parent=parent,
+    )
+    btn_console = box.addButton(tr("Abrir Google Cloud Console"), QMessageBox.ButtonRole.AcceptRole)
+    btn_rclone = box.addButton(tr("Guia Ilustrado (rclone.org)"), QMessageBox.ButtonRole.ActionRole)
+    btn_close = box.addButton(tr("Fechar"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(btn_console)
+    box.setEscapeButton(btn_close)
+    box.exec()
+    clicked = box.clickedButton()
+    if clicked is btn_console:
+        QDesktopServices.openUrl(QUrl("https://console.cloud.google.com/apis/credentials"))
+    elif clicked is btn_rclone:
+        QDesktopServices.openUrl(QUrl("https://rclone.org/drive/#making-your-own-client-id"))
 
 
 def parse_oauth_token_json(raw: str) -> Optional[str]:
@@ -58,17 +114,38 @@ class NewRemoteDialog(QDialog):
         super().__init__(parent)
         # Names already configured, listed by the caller in the background (no subprocess here)
         self._existing_names = list(existing_names or [])
+        self._last_auto_name: str = ""
         self.setWindowTitle(tr("Configurar Nova Nuvem"))
         self.setMinimumWidth(460)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        self.subtitle_label = QLabel(
+            tr("Escolha um nome e o serviço da sua nuvem para conectar ao computador.")
+        )
+        self.subtitle_label.setWordWrap(True)
+        self.subtitle_label.setStyleSheet("font-size: 9pt;")
+        layout.addWidget(self.subtitle_label)
+
         form = QFormLayout()
 
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText(tr("ex: meu_drive"))
+        self.name_input.setPlaceholderText(tr("ex: GoogleDrive ou Meu_Drive"))
 
         self.type_combo = QComboBox()
-        for provider in SUPPORTED_REMOTE_TYPES:
+        providers_by_type = {p["type"]: p for p in SUPPORTED_REMOTE_TYPES}
+        popular_added = False
+        for ptype in _POPULAR_PROVIDER_TYPES:
+            provider = providers_by_type.get(ptype)
+            if provider is not None:
+                self.type_combo.addItem(tr(provider["label"]), provider["type"])
+                popular_added = True
+        advanced_providers = [p for p in SUPPORTED_REMOTE_TYPES if p["type"] not in _POPULAR_PROVIDER_TYPES]
+        if popular_added and advanced_providers:
+            self.type_combo.insertSeparator(self.type_combo.count())
+        for provider in advanced_providers:
             self.type_combo.addItem(tr(provider["label"]), provider["type"])
         self.type_combo.currentIndexChanged.connect(self._on_provider_changed)
 
@@ -151,17 +228,38 @@ class NewRemoteDialog(QDialog):
         self.conditional_layout.addRow(tr("Password:"), self.ftp_pass_input)
         self.conditional_layout.addRow(tr("Domínio SMB (Opcional):"), self.smb_domain_input)
 
-        # Google Drive Authentication Modes & Custom OAuth Credentials (Anti Rate-Limit)
+        # Google Drive Collapsible Advanced Options (kept hidden by default for end users)
+        self.btn_drive_advanced = QPushButton(
+            tr("▸ Opções avançadas (Client ID próprio / login sem navegador)")
+        )
+        self.btn_drive_advanced.setCheckable(True)
+        self.btn_drive_advanced.setChecked(False)
+        self.btn_drive_advanced.setFlat(True)
+        self.btn_drive_advanced.setStyleSheet(
+            "QPushButton { text-align: left; border: none; padding: 4px 0; font-size: 9pt; font-weight: bold; }"
+        )
+        self.btn_drive_advanced.toggled.connect(self._on_drive_advanced_toggled)
+
+        self.drive_advanced_panel = QFrame()
+        self.drive_advanced_panel.setFrameShape(QFrame.Shape.StyledPanel)
+        adv_panel_layout = QVBoxLayout(self.drive_advanced_panel)
+        adv_panel_layout.setContentsMargins(10, 10, 10, 10)
+        adv_panel_layout.setSpacing(8)
+
+        self.drive_adv_form = QFormLayout()
+        self.drive_adv_form.setContentsMargins(0, 0, 0, 0)
+        self.drive_adv_form.setSpacing(6)
+
         self.drive_auth_mode_combo = QComboBox()
-        self.drive_auth_mode_combo.addItem(tr("OAuth no Navegador (Client ID próprio recomendado)"), "oauth")
-        self.drive_auth_mode_combo.addItem(tr("Client ID + Token OAuth Manual (sem navegador)"), "token")
-        self.drive_auth_mode_combo.addItem(tr("Conta de Serviço — Service Account JSON (sem navegador)"), "service_account")
+        self.drive_auth_mode_combo.addItem(tr("Navegador com meu Client ID"), "oauth")
+        self.drive_auth_mode_combo.addItem(tr("Colar token pronto (sem navegador)"), "token")
+        self.drive_auth_mode_combo.addItem(tr("Conta de serviço — JSON (sem navegador)"), "service_account")
         self.drive_auth_mode_combo.currentIndexChanged.connect(self._on_drive_auth_mode_changed)
 
         self.drive_client_id_input = QLineEdit()
-        self.drive_client_id_input.setPlaceholderText(tr("Opcional — ex: 123456-abc.apps.googleusercontent.com"))
+        self.drive_client_id_input.setPlaceholderText(tr("ex: 123456-abc.apps.googleusercontent.com"))
         self.drive_client_secret_input = QLineEdit()
-        self.drive_client_secret_input.setPlaceholderText(tr("Opcional — ex: GOCSPX-..."))
+        self.drive_client_secret_input.setPlaceholderText(tr("ex: GOCSPX-..."))
         self.drive_client_secret_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.drive_client_id_input.textChanged.connect(self._update_drive_ui_state)
         self.drive_client_secret_input.textChanged.connect(self._update_drive_ui_state)
@@ -182,6 +280,13 @@ class NewRemoteDialog(QDialog):
         sa_row.addWidget(self.drive_sa_file_input, 1)
         sa_row.addWidget(self.btn_drive_sa_browse)
 
+        self.drive_adv_form.addRow(tr("Como conectar:"), self.drive_auth_mode_combo)
+        self.drive_adv_form.addRow(tr("Client ID:"), self.drive_client_id_input)
+        self.drive_adv_form.addRow(tr("Client Secret:"), self.drive_client_secret_input)
+        self.drive_adv_form.addRow(tr("Token (JSON):"), self.drive_token_input)
+        self.drive_adv_form.addRow(tr("Arquivo JSON:"), self.drive_sa_container)
+        adv_panel_layout.addLayout(self.drive_adv_form)
+
         self.drive_auth_hint_widget = QWidget()
         hint_col = QVBoxLayout(self.drive_auth_hint_widget)
         hint_col.setContentsMargins(0, 0, 0, 0)
@@ -192,23 +297,18 @@ class NewRemoteDialog(QDialog):
 
         drive_actions_row = QHBoxLayout()
         drive_actions_row.setContentsMargins(0, 0, 0, 0)
-        self.btn_drive_copy_auth_cmd = QPushButton(tr("Copiar comando rclone authorize"))
+        self.btn_drive_copy_auth_cmd = QPushButton(tr("Copiar comando"))
         self.btn_drive_copy_auth_cmd.clicked.connect(self._copy_rclone_authorize_cmd)
-        self.btn_drive_client_id_guide = QPushButton(tr("Como criar meu Client ID..."))
-        self.btn_drive_client_id_guide.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl("https://rclone.org/drive/#making-your-own-client-id"))
-        )
+        self.btn_drive_client_id_guide = QPushButton(tr("Como criar Client ID..."))
+        self.btn_drive_client_id_guide.clicked.connect(lambda: show_google_client_id_guide(self))
         drive_actions_row.addWidget(self.btn_drive_copy_auth_cmd)
         drive_actions_row.addStretch()
         drive_actions_row.addWidget(self.btn_drive_client_id_guide)
         hint_col.addLayout(drive_actions_row)
+        adv_panel_layout.addWidget(self.drive_auth_hint_widget)
 
-        self.conditional_layout.addRow(tr("Método de Login:"), self.drive_auth_mode_combo)
-        self.conditional_layout.addRow(tr("Client ID (Opcional):"), self.drive_client_id_input)
-        self.conditional_layout.addRow(tr("Client Secret (Opcional):"), self.drive_client_secret_input)
-        self.conditional_layout.addRow(tr("Token OAuth (JSON):"), self.drive_token_input)
-        self.conditional_layout.addRow(tr("Arquivo JSON (Service Account):"), self.drive_sa_container)
-        self.conditional_layout.addRow("", self.drive_auth_hint_widget)
+        self.conditional_layout.addRow(self.btn_drive_advanced)
+        self.conditional_layout.addRow(self.drive_advanced_panel)
 
         # Optional Remote Bucket / Subfolder (S3, B2, SMB, SFTP, FTP, WebDAV)
         self.remote_path_input = QLineEdit()
@@ -263,7 +363,7 @@ class NewRemoteDialog(QDialog):
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
 
-        self.btn_create = QPushButton(tr("Iniciar Autorização no Browser"))
+        self.btn_create = QPushButton(tr("Conectar pelo Navegador"))
         self.btn_create.setDefault(True)
         self.btn_create.setStyleSheet(
             "background-color: #3498db; color: white; border: none; padding: 8px 14px; border-radius: 4px; font-weight: bold;"
@@ -304,8 +404,33 @@ class NewRemoteDialog(QDialog):
         elif prov_key == "Wasabi" and not self.s3_endpoint_input.text().strip():
             self.s3_endpoint_input.setText("s3.wasabisys.com")
 
+    def _suggest_unique_name(self, rtype: str) -> str:
+        base = _DEFAULT_REMOTE_NAMES.get(rtype, "MinhaNuvem")
+        existing_set = {n.rstrip(":") for n in self._existing_names}
+        if base not in existing_set:
+            return base
+        idx = 2
+        while f"{base}_{idx}" in existing_set:
+            idx += 1
+        return f"{base}_{idx}"
+
+    def prefill(self, name: str = "", rtype: str = "", expand_drive_advanced: bool = False) -> None:
+        """Pre-populates wizard fields (e.g. reopening Google Drive after a 403 error)."""
+        if rtype:
+            idx = self.type_combo.findData(rtype)
+            if idx >= 0:
+                self.type_combo.setCurrentIndex(idx)
+        if name:
+            self.name_input.setText(name)
+        if expand_drive_advanced and self.type_combo.currentData() == "drive":
+            self.btn_drive_advanced.setChecked(True)
+
     def _on_provider_changed(self, index: int) -> None:
         rtype = self.type_combo.currentData()
+        if rtype and self.name_input.text().strip() in ("", self._last_auto_name):
+            suggested = self._suggest_unique_name(str(rtype))
+            self._last_auto_name = suggested
+            self.name_input.setText(suggested)
         all_fields = (
             self.webdav_url_input,
             self.s3_preset_combo,
@@ -324,12 +449,8 @@ class NewRemoteDialog(QDialog):
             self.ftp_user_input,
             self.ftp_pass_input,
             self.smb_domain_input,
-            self.drive_auth_mode_combo,
-            self.drive_client_id_input,
-            self.drive_client_secret_input,
-            self.drive_token_input,
-            self.drive_sa_container,
-            self.drive_auth_hint_widget,
+            self.btn_drive_advanced,
+            self.drive_advanced_panel,
             self.remote_path_input,
             self.crypt_no_base_label,
             self.crypt_base_combo,
@@ -412,7 +533,16 @@ class NewRemoteDialog(QDialog):
             if rtype == "drive":
                 self._update_drive_ui_state()
             else:
-                self.btn_create.setText(tr("Iniciar Autorização no Browser"))
+                self.btn_create.setText(tr("Conectar pelo Navegador"))
+        self.adjustSize()
+
+    def _on_drive_advanced_toggled(self, expanded: bool) -> None:
+        self.btn_drive_advanced.setText(
+            tr("▾ Opções avançadas (Client ID próprio / login sem navegador)")
+            if expanded
+            else tr("▸ Opções avançadas (Client ID próprio / login sem navegador)")
+        )
+        self._update_drive_ui_state()
         self.adjustSize()
 
     def _on_browse_service_account(self) -> None:
@@ -443,72 +573,65 @@ class NewRemoteDialog(QDialog):
         if self.type_combo.currentData() != "drive":
             return
         mode = str(self.drive_auth_mode_combo.currentData() or "oauth")
-        self.conditional_layout.setRowVisible(self.drive_auth_mode_combo, True)
-        self.conditional_layout.setRowVisible(self.drive_auth_hint_widget, True)
+        self.conditional_layout.setRowVisible(self.btn_drive_advanced, True)
+        self.conditional_layout.setRowVisible(self.drive_advanced_panel, self.btn_drive_advanced.isChecked())
 
         cid = self.drive_client_id_input.text().strip()
         csec = self.drive_client_secret_input.text().strip()
 
         if mode == "oauth":
-            self.conditional_layout.setRowVisible(self.drive_client_id_input, True)
-            self.conditional_layout.setRowVisible(self.drive_client_secret_input, True)
-            self.conditional_layout.setRowVisible(self.drive_token_input, False)
-            self.conditional_layout.setRowVisible(self.drive_sa_container, False)
+            self.drive_adv_form.setRowVisible(self.drive_client_id_input, True)
+            self.drive_adv_form.setRowVisible(self.drive_client_secret_input, True)
+            self.drive_adv_form.setRowVisible(self.drive_token_input, False)
+            self.drive_adv_form.setRowVisible(self.drive_sa_container, False)
             self.btn_drive_copy_auth_cmd.setVisible(False)
             self.btn_drive_client_id_guide.setVisible(True)
             if cid and csec:
                 self.drive_auth_hint_label.setText(
-                    tr(
-                        "✓ Seu Client ID próprio será usado na autorização do navegador (o Google exige aprovar sua conta 1 vez para gerar o token). Se der Erro 403: adicione seu e-mail em 'Usuários de teste' na Tela de permissão OAuth."
-                    )
+                    tr("✓ Seu Client ID será usado ao abrir o navegador.")
                 )
                 self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt; font-weight: bold; color: #27ae60;")
                 self.btn_create.setText(tr("Autorizar com meu Client ID"))
             elif bool(cid) != bool(csec):
                 self.drive_auth_hint_label.setText(
-                    tr("⚠️ Informe tanto o Google Client ID quanto o Client Secret (ou deixe ambos em branco).")
+                    tr("Preencha tanto o Client ID quanto o Client Secret (ou deixe ambos vazios).")
                 )
-                self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt; font-weight: bold; color: #e67e22;")
-                self.btn_create.setText(tr("Iniciar Autorização no Browser"))
+                self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt; color: #e67e22;")
+                self.btn_create.setText(tr("Conectar pelo Navegador"))
             else:
                 self.drive_auth_hint_label.setText(
-                    tr(
-                        "⚠️ Sem Client ID próprio, o login usa o Client ID compartilhado do Rclone (sujeito a erro 403 / rate-limit). Informe seu Client ID e Secret acima ou use Token Manual / Service Account."
-                    )
+                    tr("Opcional: usar seu próprio Client ID deixa o Drive mais rápido e evita erros 403 do Google.")
                 )
-                self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt; font-weight: bold; color: #e67e22;")
-                self.btn_create.setText(tr("Iniciar Autorização no Browser"))
+                self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt;")
+                self.btn_create.setText(tr("Conectar pelo Navegador"))
         elif mode == "token":
-            self.conditional_layout.setRowVisible(self.drive_client_id_input, True)
-            self.conditional_layout.setRowVisible(self.drive_client_secret_input, True)
-            self.conditional_layout.setRowVisible(self.drive_token_input, True)
-            self.conditional_layout.setRowVisible(self.drive_sa_container, False)
+            self.drive_adv_form.setRowVisible(self.drive_client_id_input, True)
+            self.drive_adv_form.setRowVisible(self.drive_client_secret_input, True)
+            self.drive_adv_form.setRowVisible(self.drive_token_input, True)
+            self.drive_adv_form.setRowVisible(self.drive_sa_container, False)
             self.btn_drive_copy_auth_cmd.setVisible(True)
             self.btn_drive_client_id_guide.setVisible(True)
             self.drive_auth_hint_label.setText(
-                tr(
-                    "Crie a nuvem sem abrir o navegador: cole o JSON do token obtido com 'rclone authorize' ou copiado de um rclone.conf existente."
-                )
+                tr("Cole o token gerado por 'rclone authorize' (não abre o navegador).")
             )
             self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt;")
             self.btn_create.setText(tr("Criar Nuvem Google Drive"))
         else:
-            self.conditional_layout.setRowVisible(self.drive_client_id_input, False)
-            self.conditional_layout.setRowVisible(self.drive_client_secret_input, False)
-            self.conditional_layout.setRowVisible(self.drive_token_input, False)
-            self.conditional_layout.setRowVisible(self.drive_sa_container, True)
+            self.drive_adv_form.setRowVisible(self.drive_client_id_input, False)
+            self.drive_adv_form.setRowVisible(self.drive_client_secret_input, False)
+            self.drive_adv_form.setRowVisible(self.drive_token_input, False)
+            self.drive_adv_form.setRowVisible(self.drive_sa_container, True)
             self.btn_drive_copy_auth_cmd.setVisible(False)
             self.btn_drive_client_id_guide.setVisible(False)
             self.drive_auth_hint_label.setText(
-                tr(
-                    "Autenticação direta sem navegador usando um arquivo JSON de Conta de Serviço (Service Account) do Google Cloud. Compartilhe as pastas/Drives com o e-mail da conta de serviço."
-                )
+                tr("Selecione o JSON da Conta de Serviço do Google Cloud (não abre o navegador).")
             )
             self.drive_auth_hint_label.setStyleSheet("font-size: 8.5pt;")
             self.btn_create.setText(tr("Criar Nuvem Google Drive"))
 
     def accept(self) -> None:
-        name = self.name_input.text().strip().rstrip(":")
+        raw_clean = self.name_input.text().strip().rstrip(":")
+        name = sanitize_remote_name(raw_clean)
         if not name:
             QMessageBox.warning(self, tr("Erro de Input"), tr("O nome da nuvem não pode estar vazio."))
             return
@@ -517,9 +640,12 @@ class NewRemoteDialog(QDialog):
             QMessageBox.warning(
                 self,
                 tr("Erro de Input"),
-                tr("O nome da nuvem só pode conter letras, números, '-' e '_'."),
+                tr("Use apenas letras, números, espaços, '-' ou '_' no nome da nuvem."),
             )
             return
+
+        if name != raw_clean:
+            self.name_input.setText(name)
 
         if name in self._existing_names:
             QMessageBox.warning(self, tr("Erro de Duplicado"), tr("Já existe uma nuvem com o nome '%s'.") % name)
@@ -741,4 +867,4 @@ class NewRemoteDialog(QDialog):
             fn_mode = str(self.crypt_filename_combo.currentData() or "standard")
             extra_params["filename_encryption"] = fn_mode
             extra_params["directory_name_encryption"] = "false" if fn_mode == "off" else "true"
-        return self.name_input.text().strip().rstrip(":"), rtype, extra_params
+        return sanitize_remote_name(self.name_input.text()), rtype, extra_params

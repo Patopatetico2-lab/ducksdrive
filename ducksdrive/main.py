@@ -17,17 +17,18 @@ import logging
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
 from logging.handlers import RotatingFileHandler
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import QObject, Slot, QTimer, QLockFile
+from PySide6.QtCore import QLockFile, QObject, QSocketNotifier, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QMessageBox, QSystemTrayIcon
 
 from ducksdrive.core.rclone_config import TaskRunner, get_clean_env
-from ducksdrive.core.rclone_daemon import RcloneDaemon, is_path_mounted
+from ducksdrive.core.rclone_daemon import RcloneDaemon, get_rc_socket_dir, is_path_mounted
 from ducksdrive.core.rclone_settings import (
     CONFIG_DIR,
     _sync_autostart,
@@ -93,6 +94,31 @@ def get_rclone_version() -> Optional[tuple[int, int, int]]:
     return None
 
 
+def _get_instance_socket_path() -> str:
+    """Returns the user-private UNIX socket path used to focus an already-running instance."""
+    try:
+        sock_dir = get_rc_socket_dir()
+        if sock_dir:
+            return os.path.join(sock_dir, "instance.sock")
+    except Exception:
+        pass
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    return os.path.join(CONFIG_DIR, "instance.sock")
+
+
+def _notify_running_instance() -> bool:
+    """Signals the already-running DucksDrive instance to show/focus its panel."""
+    sock_path = _get_instance_socket_path()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(1.0)
+            client.connect(sock_path)
+            client.sendall(b"SHOW\n")
+        return True
+    except OSError:
+        return False
+
+
 class RcloneAppController(QObject):
     """
     Controller to link background multi-cloud logic (Daemons/Stats) with the UI (Tray or Window Mode).
@@ -103,6 +129,7 @@ class RcloneAppController(QObject):
         app: QApplication,
         tray_available: bool = True,
         autostart_mode: bool = False,
+        enable_ipc: bool = False,
     ) -> None:
         super().__init__()
         self.app = app
@@ -113,6 +140,8 @@ class RcloneAppController(QObject):
         self._old_pollers: List[RcloneStatsPoller] = []
         self._update_worker: Optional[UpdateCheckWorker] = None
         self._pending_signal: Optional[int] = None
+        self._ipc_sock: Optional[socket.socket] = None
+        self._ipc_notifier: Optional[QSocketNotifier] = None
 
         # Serial background runner for file-manager sidebar I/O
         self.runner = TaskRunner(self)
@@ -144,6 +173,72 @@ class RcloneAppController(QObject):
         self._signal_timer = QTimer(self)
         self._signal_timer.timeout.connect(self._check_pending_signal)
         self._signal_timer.start(250)
+
+        if enable_ipc:
+            self._start_instance_ipc()
+
+    def _start_instance_ipc(self) -> None:
+        """Starts a lightweight UNIX socket listener to focus the UI when re-launched."""
+        sock_path = _get_instance_socket_path()
+        try:
+            if os.path.exists(sock_path):
+                os.unlink(sock_path)
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(sock_path)
+            srv.listen(4)
+            srv.setblocking(False)
+            self._ipc_sock = srv
+            notifier = QSocketNotifier(srv.fileno(), QSocketNotifier.Type.Read, self)
+            notifier.activated.connect(self._on_ipc_connection)
+            self._ipc_notifier = notifier
+        except OSError as exc:
+            logger.debug("Could not start single-instance IPC socket: %s", exc)
+            if self._ipc_sock is not None:
+                try:
+                    self._ipc_sock.close()
+                except OSError:
+                    pass
+                self._ipc_sock = None
+
+    @Slot()
+    def _on_ipc_connection(self) -> None:
+        if self._ipc_sock is None:
+            return
+        while True:
+            try:
+                conn, _ = self._ipc_sock.accept()
+            except BlockingIOError:
+                break
+            except OSError:
+                break
+            try:
+                conn.settimeout(0.2)
+                payload = conn.recv(64)
+            except OSError:
+                payload = b""
+            finally:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+            if b"SHOW" in payload:
+                QTimer.singleShot(0, self.activate_primary_window)
+
+    def activate_primary_window(self) -> None:
+        """Shows and focuses the active wizard or status panel when the user re-opens DucksDrive."""
+        new_dlg = getattr(self.tray, "_new_remote_dialog", None)
+        if new_dlg is not None and new_dlg.isVisible():
+            new_dlg.raise_()
+            new_dlg.activateWindow()
+            return
+        remotes_cache = getattr(self.tray, "_remotes_cache", None)
+        if remotes_cache is not None and len(remotes_cache) == 0:
+            self.tray._show_new_remote_dialog()
+            return
+        if not self.tray_available:
+            self.tray.status_popup.show_window_mode()
+        else:
+            self.tray.status_popup.show_near_cursor()
 
     @property
     def daemon(self) -> RcloneDaemon:
@@ -282,8 +377,11 @@ class RcloneAppController(QObject):
             return
         box = QMessageBox(
             QMessageBox.Icon.Information,
-            tr("Modo Janela Ativado"),
-            tr("O DucksDrive está sendo executado no Modo Janela porque este ambiente desktop (ex: GNOME padrão) não possui suporte ativo à bandeja do sistema.\n\nPara exibir o ícone na barra superior, você pode instalar a extensão 'AppIndicator and KStatusNotifierItem Support' no GNOME."),
+            tr("DucksDrive aberto como janela"),
+            tr(
+                "O DucksDrive abriu como janela normal porque seu sistema não mostra ícones ao lado do relógio.\n\n"
+                "Você pode usá-lo normalmente por aqui. (Dica opcional no GNOME: instale a extensão AppIndicator se preferir ícone na barra superior.)"
+            ),
             parent=None,
         )
         cb_dont_show = QCheckBox(tr("Não mostrar esta mensagem novamente"))
@@ -503,6 +601,22 @@ class RcloneAppController(QObject):
             return
         self._is_shutting_down = True
         logger.info("Shutting down application...")
+        if self._ipc_notifier is not None:
+            self._ipc_notifier.setEnabled(False)
+            self._ipc_notifier.deleteLater()
+            self._ipc_notifier = None
+        if self._ipc_sock is not None:
+            try:
+                self._ipc_sock.close()
+            except OSError:
+                pass
+            self._ipc_sock = None
+            try:
+                sock_path = _get_instance_socket_path()
+                if os.path.exists(sock_path):
+                    os.unlink(sock_path)
+            except OSError:
+                pass
         for widget in list(QApplication.topLevelWidgets()):
             if isinstance(widget, QDialog):
                 widget.reject()
@@ -564,12 +678,14 @@ def main() -> None:
         if is_autostart:
             logger.info("Another instance is already running during autostart; exiting quietly.")
             sys.exit(0)
-        QMessageBox.critical(
+        if _notify_running_instance():
+            sys.exit(0)
+        QMessageBox.information(
             None,
-            tr("Já em Execução"),
-            tr("Uma instância do DucksDrive já está em execução na bandeja do sistema.")
+            tr("DucksDrive já está aberto"),
+            tr("O DucksDrive já está aberto. Clique no ícone do DucksDrive perto do relógio (bandeja do sistema) para abrir o painel."),
         )
-        sys.exit(1)
+        sys.exit(0)
 
     # Synchronize autostart desktop file and file-manager context menus once single-instance lock is held
     _sync_autostart(bool(cfg.get("autostart", True)))
@@ -607,8 +723,30 @@ def main() -> None:
     # 3. Version Check
     version = get_rclone_version()
     if not version:
-        QMessageBox.critical(None, tr("Rclone Não Encontrado"),
-                             tr("O Rclone não está instalado ou não foi encontrado no PATH."))
+        if os.path.exists("/etc/arch-release"):
+            install_cmd = "sudo pacman -S rclone fuse3"
+        elif os.path.exists("/etc/fedora-release") or os.path.exists("/etc/redhat-release"):
+            install_cmd = "sudo dnf install rclone fuse3"
+        else:
+            install_cmd = "sudo apt install rclone fuse3"
+        rclone_box = QMessageBox(
+            QMessageBox.Icon.Warning,
+            tr("Componente Necessário Ausente"),
+            tr(
+                "Para conectar suas nuvens, o componente gratuito 'rclone' precisa estar instalado no computador.\n\n"
+                "Instale pela Loja de Aplicativos ou rode no terminal:\n%s"
+            ) % install_cmd,
+            parent=None,
+        )
+        btn_copy_cmd = rclone_box.addButton(tr("Copiar Comando"), QMessageBox.ButtonRole.AcceptRole)
+        btn_close_rclone = rclone_box.addButton(tr("Fechar"), QMessageBox.ButtonRole.RejectRole)
+        rclone_box.setDefaultButton(btn_copy_cmd)
+        rclone_box.setEscapeButton(btn_close_rclone)
+        rclone_box.exec()
+        if rclone_box.clickedButton() is btn_copy_cmd:
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(install_cmd)
         sys.exit(1)
 
     if version < REQUIRED_RCLONE_VERSION:
@@ -618,7 +756,12 @@ def main() -> None:
                             tr("Detectado Rclone v%s.\nA versão v%s ou superior é recomendada.") % (v_str, req_str))
 
     # 4. Initialize Controller
-    controller = RcloneAppController(app, tray_available=tray_available, autostart_mode=is_autostart)
+    controller = RcloneAppController(
+        app,
+        tray_available=tray_available,
+        autostart_mode=is_autostart,
+        enable_ipc=True,
+    )
     controller.run()
 
     # 5. Execute Loop

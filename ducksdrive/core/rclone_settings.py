@@ -105,9 +105,9 @@ DEFAULT_REMOTE_CONFIG: Dict[str, Any] = {
 }
 
 PERFORMANCE_PROFILE_PRESETS: tuple[tuple[str, str], ...] = (
-    ("Equilibrado (Dolphin Rápido + Multi-Stream)", "balanced"),
-    ("Downloads Grandes e Streaming (Buffer 32M / Read-Ahead 64M)", "streaming"),
-    ("Upload Seguro (Evita Saturar a Rede / Bufferbloat)", "safe_upload"),
+    ("Equilibrado — Uso diário rápido (Recomendado)", "balanced"),
+    ("Vídeos e Arquivos Grandes (Streaming suave)", "streaming"),
+    ("Envio Suave (Não deixa a internet lenta)", "safe_upload"),
 )
 
 BANDWIDTH_LIMIT_PRESETS: tuple[tuple[str, str], ...] = (

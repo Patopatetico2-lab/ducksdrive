@@ -127,7 +127,7 @@ class SettingsDialog(QDialog):
         # Header Row: Title + Version pill
         header_row = QHBoxLayout()
         header_row.setContentsMargins(0, 0, 0, 2)
-        self.title_label = QLabel(tr("Preferências de Desempenho e Sistema"))
+        self.title_label = QLabel(tr("Configurações do DucksDrive"))
         self.title_label.setStyleSheet("font-size: 13pt; font-weight: bold;")
         header_row.addWidget(self.title_label)
         header_row.addStretch()
@@ -218,19 +218,19 @@ class SettingsDialog(QDialog):
 
         self.vfs_mode_combo = QComboBox()
         self.vfs_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.vfs_mode_combo.addItem(tr("Full (Recomendado)"), "full")
-        self.vfs_mode_combo.addItem(tr("Writes"), "writes")
-        self.vfs_mode_combo.addItem(tr("Minimal"), "minimal")
-        self.vfs_mode_combo.addItem(tr("Off"), "off")
+        self.vfs_mode_combo.addItem(tr("Completo — abre e salva arquivos rápido (Recomendado)"), "full")
+        self.vfs_mode_combo.addItem(tr("Somente envios — usa cache apenas ao salvar"), "writes")
+        self.vfs_mode_combo.addItem(tr("Mínimo — economiza espaço em disco"), "minimal")
+        self.vfs_mode_combo.addItem(tr("Desativado — leitura direta online"), "off")
         self.vfs_mode_combo.currentIndexChanged.connect(self._on_vfs_mode_changed)
-        cache_layout.addRow(self._aligned_label(tr("Modo do Cache VFS:")), self.vfs_mode_combo)
+        cache_layout.addRow(self._aligned_label(tr("Modo de Cache no PC:")), self.vfs_mode_combo)
 
         self.cache_spin = QSpinBox()
         self.cache_spin.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.cache_spin.setRange(1, 500)
         self.cache_spin.setSuffix(" GB")
         self.cache_spin.setValue(2)
-        cache_layout.addRow(self._aligned_label(tr("Tamanho Máximo do Cache VFS:")), self.cache_spin)
+        cache_layout.addRow(self._aligned_label(tr("Tamanho Máximo do Cache:")), self.cache_spin)
 
         self.cache_age_combo = QComboBox()
         self.cache_age_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -271,7 +271,7 @@ class SettingsDialog(QDialog):
 
         keyring_row = QHBoxLayout()
         keyring_row.setSpacing(8)
-        self.keyring_checkbox = QCheckBox(tr("Proteger rclone.conf com o Chaveiro do Sistema (Secret Service / KWallet)"))
+        self.keyring_checkbox = QCheckBox(tr("Proteger senhas das nuvens com o Cofre do Sistema"))
         self.btn_manage_keyring = QPushButton(tr("Configurar Senha..."))
         self.btn_manage_keyring.setFixedHeight(28)
         self.btn_manage_keyring.setMinimumWidth(152)
@@ -1018,6 +1018,44 @@ class SettingsDialog(QDialog):
                 clipboard = QApplication.clipboard()
                 if clipboard is not None:
                     clipboard.setText(cmd_uninstall)
+                for d in self._get_active_daemons():
+                    try:
+                        d.stop()
+                    except Exception:
+                        pass
+                self.reject()
+                QApplication.quit()
+            return
+
+        from ducksdrive.resources import get_install_root
+
+        if os.path.realpath(get_install_root()).startswith("/usr/"):
+            if os.path.exists("/etc/arch-release"):
+                sys_uninstall_cmd = "sudo pacman -Rns ducksdrive"
+            elif os.path.exists("/etc/fedora-release") or os.path.exists("/etc/redhat-release"):
+                sys_uninstall_cmd = "sudo dnf remove ducksdrive"
+            else:
+                sys_uninstall_cmd = "sudo apt remove ducksdrive"
+            box = QMessageBox(
+                QMessageBox.Icon.Information,
+                tr("Desinstalar DucksDrive"),
+                tr(
+                    "O DucksDrive foi instalado como pacote do sistema (Loja de Aplicativos / gerenciador de pacotes).\n\n"
+                    "Remova pela Loja de Aplicativos ou execute no terminal:\n\n%s"
+                )
+                % sys_uninstall_cmd,
+                parent=self,
+            )
+            btn_copy_exit = box.addButton(tr("Copiar Comando e Sair"), QMessageBox.ButtonRole.AcceptRole)
+            btn_cancel = box.addButton(tr("Cancelar"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_copy_exit)
+            box.setEscapeButton(btn_cancel)
+            box.exec()
+
+            if box.clickedButton() is btn_copy_exit:
+                clipboard = QApplication.clipboard()
+                if clipboard is not None:
+                    clipboard.setText(sys_uninstall_cmd)
                 for d in self._get_active_daemons():
                     try:
                         d.stop()

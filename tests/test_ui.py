@@ -355,22 +355,28 @@ class TestUIRegressions:
             dlg._cache_runner._current.wait(1000)
             qapp.processEvents()
 
-        with patch("ducksdrive.ui.settings_dialog.clear_vfs_cache_files", return_value=True) as mock_clear:
-            with patch(
-                "ducksdrive.ui.settings_dialog.QMessageBox.question",
-                return_value=settings_dialog.QMessageBox.Yes,
-            ):
-                with patch("ducksdrive.ui.settings_dialog.QMessageBox.information"):
-                    dlg._on_pre_clear_checked((1024 * 1024, 0))
-                    while dlg._cache_runner._current is not None or dlg._clearing_cache:
-                        if dlg._cache_runner._current is not None:
-                            dlg._cache_runner._current.wait(1000)
-                        qapp.processEvents()
-                    mock_clear.assert_called_once()
-                    d1.stop_async.assert_called_once()
-                    d2.stop_async.assert_called_once()
-                    d1.start.assert_called_once_with("gdrive", extra_args=None, read_only=False)
-                    d2.start.assert_called_once_with("onedrive", extra_args=["--fast-list"], read_only=True)
+        with patch("ducksdrive.resources.get_install_root", return_value="/usr/share/ducksdrive"):
+            with patch("ducksdrive.ui.settings_dialog.clear_vfs_cache_files", return_value=True) as mock_clear:
+                with patch(
+                    "ducksdrive.ui.settings_dialog.QMessageBox.question",
+                    return_value=settings_dialog.QMessageBox.Yes,
+                ):
+                    with patch("ducksdrive.ui.settings_dialog.QMessageBox.information"):
+                        dlg._on_pre_clear_checked((1024 * 1024, 0))
+                        while dlg._cache_runner._current is not None or dlg._clearing_cache:
+                            if dlg._cache_runner._current is not None:
+                                dlg._cache_runner._current.wait(1000)
+                            qapp.processEvents()
+                        mock_clear.assert_called_once()
+                        d1.stop_async.assert_called_once()
+                        d2.stop_async.assert_called_once()
+                        d1.start.assert_called_once_with("gdrive", extra_args=None, read_only=False)
+                        d2.start.assert_called_once_with("onedrive", extra_args=["--fast-list"], read_only=True)
+
+            with patch.object(settings_dialog.QMessageBox, "exec", return_value=0) as mock_exec:
+                with patch.object(settings_dialog.QMessageBox, "clickedButton", return_value=None):
+                    dlg._on_uninstall()
+                    mock_exec.assert_called_once()
 
     def test_settings_dialog_decimal_cache_size_parsing(self, qapp, monkeypatch):
         from ducksdrive.ui import settings_dialog
@@ -923,6 +929,17 @@ class TestUIRegressions:
         dlg.type_combo.setCurrentIndex(drive_idx)
         dlg.name_input.setText("meu_drive")
 
+        # Initial Google Drive view keeps advanced options collapsed for end users
+        assert dlg.btn_drive_advanced.isChecked() is False
+        assert dlg.drive_advanced_panel.isVisibleTo(dlg) is False
+        assert dlg.drive_client_id_input.isVisibleTo(dlg) is False
+        assert dlg.btn_create.text() == tr("Conectar pelo Navegador")
+
+        # Expanding advanced options reveals Drive auth fields
+        dlg.btn_drive_advanced.setChecked(True)
+        assert dlg.drive_advanced_panel.isVisibleTo(dlg) is True
+        assert dlg.drive_client_id_input.isVisibleTo(dlg) is True
+
         # Mode 0: OAuth with custom client_id + secret updates action button live
         dlg.drive_client_id_input.setText("123.apps.googleusercontent.com")
         dlg.drive_client_secret_input.setText("GOCSPX-xyz")
@@ -961,9 +978,105 @@ class TestUIRegressions:
         # Switching to non-Drive provider hides all Drive auth widgets and resets button text
         onedrive_idx = dlg.type_combo.findData("onedrive")
         dlg.type_combo.setCurrentIndex(onedrive_idx)
-        assert dlg.btn_create.text() == tr("Iniciar Autorização no Browser")
+        assert dlg.btn_create.text() == tr("Conectar pelo Navegador")
+        assert dlg.btn_drive_advanced.isVisibleTo(dlg) is False
+        assert dlg.drive_advanced_panel.isVisibleTo(dlg) is False
         assert dlg.drive_auth_mode_combo.isVisibleTo(dlg) is False
         assert dlg.drive_token_input.isVisibleTo(dlg) is False
         assert dlg.drive_sa_container.isVisibleTo(dlg) is False
         assert dlg.drive_auth_hint_widget.isVisibleTo(dlg) is False
         dlg.close()
+
+    def test_new_remote_dialog_auto_suggest_and_name_normalization(self, qapp):
+        from ducksdrive.ui.new_remote_dialog import NewRemoteDialog, sanitize_remote_name
+
+        assert sanitize_remote_name("Meu Drive São Paulo:") == "Meu_Drive_Sao_Paulo"
+
+        dlg = NewRemoteDialog(existing_names=["GoogleDrive", "OneDrive"])
+        # Default provider is Drive -> unique suggested name skips existing "GoogleDrive"
+        assert dlg.name_input.text() == "GoogleDrive_2"
+        # Switching to OneDrive updates suggested name if user didn't customize it
+        dlg.type_combo.setCurrentIndex(dlg.type_combo.findData("onedrive"))
+        assert dlg.name_input.text() == "OneDrive_2"
+
+        # Typing a friendly name with spaces & accents normalizes on get_data()
+        dlg.name_input.setText("Trabalho João")
+        name, rtype, _ = dlg.get_data()
+        assert name == "Trabalho_Joao"
+        assert rtype == "onedrive"
+
+        # Visual separator exists without breaking findData lookup
+        assert any(dlg.type_combo.itemData(i) is None for i in range(dlg.type_combo.count()))
+        assert dlg.type_combo.findData("s3") >= 0
+
+        # prefill expands advanced Drive panel cleanly
+        dlg.prefill(name="MeuDrive", rtype="drive", expand_drive_advanced=True)
+        assert dlg.name_input.text() == "MeuDrive"
+        assert dlg.type_combo.currentData() == "drive"
+        assert dlg.btn_drive_advanced.isChecked() is True
+        assert dlg.drive_advanced_panel.isVisibleTo(dlg) is True
+        dlg.close()
+
+    def test_status_popup_empty_state_details_toggle_and_configured_remotes(self, qapp):
+        from ducksdrive.core.rclone_stats import StatsData
+        from ducksdrive.ui.status_popup import StatusPopup
+
+        popup = StatusPopup(daemon=None, window_mode=True)
+        assert popup.btn_pause.text() == tr("+ Adicionar Nuvem")
+        assert popup.btn_toggle_details.isChecked() is False
+        assert popup.controls_card.isVisibleTo(popup) is False
+        assert popup.chart_widget.isVisibleTo(popup) is False
+
+        # Clicking "+ Adicionar Nuvem" invokes tray's _show_new_remote_dialog
+        fake_tray = MagicMock()
+        popup._tray = fake_tray
+        with patch("ducksdrive.core.rclone_config.list_remote_names", return_value=[]):
+            popup._reconnect_from_popup()
+            for _ in range(100):
+                qapp.processEvents()
+                if fake_tray._show_new_remote_dialog.called:
+                    break
+                import time
+                time.sleep(0.01)
+        fake_tray._show_new_remote_dialog.assert_called_once()
+
+        # Expanding details reveals bandwidth/cache card & idle chart
+        popup.btn_toggle_details.setChecked(True)
+        assert popup.controls_card.isVisibleTo(popup) is True
+        assert popup.chart_widget.isVisibleTo(popup) is True
+
+        # Active transfers reveal chart automatically even when details collapsed
+        popup.btn_toggle_details.setChecked(False)
+        popup._render_stats(
+            StatsData(is_online=True, speed_mb_s=4.0, active_transfers=[{"name": "foto.jpg", "percentage": 50}])
+        )
+        assert popup.chart_widget.isVisibleTo(popup) is True
+        assert popup.controls_card.isVisibleTo(popup) is False
+
+        # Configured unmounted remotes show up in remote_combo
+        popup.set_configured_remotes(["gdrive", "onedrive"])
+        items = [popup.remote_combo.itemData(i) for i in range(popup.remote_combo.count())]
+        assert "gdrive" in items and "onedrive" in items
+        assert popup.btn_pause.text() == tr("Conectar / Reconectar")
+        popup.close()
+
+    def test_tray_humanize_mount_error_and_single_instance_ipc(self, qapp, tmp_path, monkeypatch):
+        from ducksdrive import main as app_main
+        from ducksdrive.ui.gui_tray import RcloneTrayIcon
+
+        assert "FUSE3" in RcloneTrayIcon._humanize_mount_error("fusermount3: exec failed")
+        assert "internet" in RcloneTrayIcon._humanize_mount_error("dial tcp: no such host").lower()
+        assert "403" in RcloneTrayIcon._humanize_mount_error("googleapi: Error 403: userRateLimitExceeded")
+
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+        controller = app_main.RcloneAppController(qapp, tray_available=False, enable_ipc=True)
+        try:
+            with patch.object(controller, "activate_primary_window") as mock_activate:
+                assert app_main._notify_running_instance() is True
+                for _ in range(20):
+                    qapp.processEvents()
+                    if mock_activate.called:
+                        break
+                mock_activate.assert_called_once()
+        finally:
+            controller.shutdown()
