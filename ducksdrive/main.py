@@ -46,6 +46,7 @@ from ducksdrive.system.filemanager_integration import (
     clean_integration,
     install_filemanager_context_menus,
     integrate_mount,
+    remove_filemanager_context_menus,
     run_context_action,
 )
 from ducksdrive.ui.gui_tray import RcloneTrayIcon, get_app_icon
@@ -690,9 +691,12 @@ def main() -> None:
     # Synchronize autostart desktop file and file-manager context menus once single-instance lock is held
     _sync_autostart(bool(cfg.get("autostart", True)))
     try:
-        install_filemanager_context_menus()
+        if bool(cfg.get("context_menu_integration", True)):
+            install_filemanager_context_menus()
+        else:
+            remove_filemanager_context_menus()
     except Exception as exc:
-        logger.debug("Failed to install file manager context menus: %s", exc)
+        logger.debug("Failed to synchronize file manager context menus: %s", exc)
 
     # 2. System Tray Availability Check
     # On --autostart (especially KDE Plasma 6 via systemd-xdg-autostart-generator), plasmashell's

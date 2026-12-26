@@ -329,8 +329,14 @@ def clean_integration(path: str) -> None:
     remove_kde_place(path)
 
 
+def _get_host_xdg_data_dir() -> str:
+    if os.path.exists("/.flatpak-info") or os.environ.get("FLATPAK_ID"):
+        return os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+
+
 def _get_kde_servicemenu_paths() -> list[str]:
-    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    xdg_data = _get_host_xdg_data_dir()
     return [
         os.path.join(xdg_data, "kio", "servicemenus", "ducksdrive.desktop"),
         os.path.join(xdg_data, "kservices5", "ServiceMenus", "ducksdrive.desktop"),
@@ -338,12 +344,12 @@ def _get_kde_servicemenu_paths() -> list[str]:
 
 
 def _get_nautilus_scripts_dir() -> str:
-    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    xdg_data = _get_host_xdg_data_dir()
     return os.path.join(xdg_data, "nautilus", "scripts")
 
 
 def _get_nemo_actions_dir() -> str:
-    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    xdg_data = _get_host_xdg_data_dir()
     return os.path.join(xdg_data, "nemo", "actions")
 
 
@@ -446,6 +452,7 @@ def install_filemanager_context_menus() -> bool:
         "[Desktop Entry]\n"
         "Type=Service\n"
         "MimeType=all/all;\n"
+        "X-KDE-Protocols=file\n"
         "Actions=DucksDriveCopyLink;DucksDriveOpenWeb;\n"
         "X-KDE-Submenu=DucksDrive\n"
         "\n"
@@ -477,20 +484,33 @@ def install_filemanager_context_menus() -> bool:
     scripts_dir = _get_nautilus_scripts_dir()
     nautilus_base = os.path.dirname(scripts_dir)
     if os.path.isdir(nautilus_base) or shutil.which("nautilus") is not None:
+        nautilus_copy_name = tr("DucksDrive - Copiar Link")
+        nautilus_web_name = tr("DucksDrive - Abrir na Web")
         script_defs = [
             (
-                os.path.join(scripts_dir, "DucksDrive - Copiar Link"),
+                os.path.join(scripts_dir, nautilus_copy_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
                 f"exec {base_exec} --action copy-link \"$TARGET\"\n",
             ),
             (
-                os.path.join(scripts_dir, "DucksDrive - Abrir na Web"),
+                os.path.join(scripts_dir, nautilus_web_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
                 f"exec {base_exec} --action open-web \"$TARGET\"\n",
             ),
         ]
+        keep_names = {nautilus_copy_name, nautilus_web_name}
+        if os.path.isdir(scripts_dir):
+            try:
+                for name in os.listdir(scripts_dir):
+                    if name.startswith("DucksDrive - ") and name not in keep_names:
+                        try:
+                            os.remove(os.path.join(scripts_dir, name))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
         for s_path, s_body in script_defs:
             try:
                 needs_write = True
@@ -616,7 +636,14 @@ def run_context_action(action: str, target_path: str) -> int:
         if copied:
             notify_info("DucksDrive", tr("Link de '%s' copiado para a área de transferência!") % (rel_path or remote_name))
         else:
-            notify_info("DucksDrive", payload)
+            notify_warning(
+                "DucksDrive",
+                tr(
+                    "Link gerado, mas não foi possível copiar automaticamente. "
+                    "Instale 'wl-clipboard' (Wayland) ou 'xclip' (X11):\n%s"
+                )
+                % payload,
+            )
         return 0
 
     if action == "open-web":

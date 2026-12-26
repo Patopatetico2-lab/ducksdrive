@@ -173,6 +173,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self._reconnect_tasks: list[BackgroundTask] = []
         self._connected_daemon_ids: set[int] = set()
         self.latest_stats: Optional[StatsData] = None
+        self._latest_update_version: str = ""
         self._remote_latest_stats: dict[str, StatsData] = {}
         self._was_syncing = False
         self._idle_confirm_polls = 0
@@ -384,6 +385,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
 
     def notify_update_available(self, latest_ver: str, release_url: str) -> None:
         """Shows update action in menu and displays a tray message if available."""
+        self._latest_update_version = latest_ver
         self._latest_release_url = release_url
         update_label = tr("★ Nova versão %s disponível!") % latest_ver
         self.action_update.setText(update_label)
@@ -962,6 +964,13 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self.popup_action_settings.setText(tr("Configurações..."))
         self.popup_action_exit.setText(tr("Sair"))
 
+        if self._latest_update_version:
+            update_label = tr("★ Nova versão %s disponível!") % self._latest_update_version
+        else:
+            update_label = tr("★ Nova versão disponível!")
+        self.action_update.setText(update_label)
+        self.popup_action_update.setText(update_label)
+
         active = self.active_daemons()
         if len(active) > 1:
             names = ", ".join(active.keys())
@@ -995,6 +1004,16 @@ class RcloneTrayIcon(QSystemTrayIcon):
             self.apply_theme(str(dialog.config.get("theme") or "auto"))
             if dialog.language_changed:
                 self.retranslate_ui()
+            context_menu_enabled = bool(dialog.config.get("context_menu_integration", True))
+            if dialog.context_menu_changed or (dialog.language_changed and context_menu_enabled):
+                from ducksdrive.system.filemanager_integration import (
+                    install_filemanager_context_menus,
+                    remove_filemanager_context_menus,
+                )
+
+                self.runner.submit(
+                    install_filemanager_context_menus if context_menu_enabled else remove_filemanager_context_menus
+                )
             if dialog.bwlimit_changed:
                 new_rate = str(dialog.config.get("bwlimit") or "off")
                 for r_name, d in self.active_daemons().items():

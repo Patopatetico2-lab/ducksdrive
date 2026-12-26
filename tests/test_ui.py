@@ -1080,3 +1080,47 @@ class TestUIRegressions:
                 mock_activate.assert_called_once()
         finally:
             controller.shutdown()
+
+    def test_retranslate_dynamic_widgets_and_context_menu_setting(self, qapp, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_settings
+        from ducksdrive.i18n import set_language
+        from ducksdrive.ui.gui_tray import RcloneTrayIcon
+        from ducksdrive.ui.settings_dialog import SettingsDialog
+
+        monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(tmp_path / "config.json"))
+        monkeypatch.setattr(rclone_settings, "_sync_autostart", lambda _enabled: None)
+        set_language("pt_BR")
+
+        daemon = MagicMock()
+        daemon.current_remote = "gdrive"
+        daemon.is_running.return_value = False
+        daemon.state = "stopped"
+        daemon.mount_point = str(tmp_path / "gdrive")
+        daemon.rc_credentials = None
+
+        tray = RcloneTrayIcon(daemon=daemon, tray_available=False)
+        try:
+            tray.notify_update_available("v1.1.5", "https://example.com/release")
+            tray.status_popup.set_inhibitor_active(True, pending_count=2)
+
+            set_language("en_US")
+            tray.retranslate_ui()
+            assert "New version v1.1.5 available" in tray.action_update.text()
+            assert "New version v1.1.5 available" in tray.popup_action_update.text()
+            assert tray.status_popup.lbl_vfs_info.text() == "Disconnected"
+            assert "2 file(s) saving" in tray.status_popup.lbl_inhibitor_banner.text()
+
+            dlg = SettingsDialog(daemon=daemon)
+            try:
+                assert dlg.context_menu_checkbox.isChecked() is True
+                dlg.context_menu_checkbox.setChecked(False)
+                with patch("ducksdrive.ui.settings_dialog.QMessageBox.information"):
+                    dlg._save_and_accept()
+                assert dlg.context_menu_changed is True
+                assert rclone_settings.load_config()["context_menu_integration"] is False
+            finally:
+                dlg.close()
+        finally:
+            set_language("pt_BR")
+            tray.status_popup.close()
+            tray.deleteLater()

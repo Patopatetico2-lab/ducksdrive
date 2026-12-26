@@ -83,6 +83,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "vfs_cache_mode": "full",
     "autostart": True,
     "auto_reconnect": True,
+    "context_menu_integration": True,
     "language": "pt_BR",
     "last_remote": "",
     "last_active_remotes": [],

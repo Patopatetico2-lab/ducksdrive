@@ -76,6 +76,7 @@ class SettingsDialog(QDialog):
         self.language_changed = False
         self.bwlimit_changed = False
         self.theme_changed = False
+        self.context_menu_changed = False
         self.setWindowTitle(tr("Configurações do DucksDrive"))
         self.setMinimumWidth(655)
 
@@ -178,6 +179,11 @@ class SettingsDialog(QDialog):
             tr("Reconectar nuvens automaticamente após suspensão ou queda de rede")
         )
         general_outer.addWidget(self.auto_reconnect_checkbox)
+
+        self.context_menu_checkbox = QCheckBox(
+            tr("Mostrar ações do DucksDrive no menu de contexto do gerenciador de arquivos")
+        )
+        general_outer.addWidget(self.context_menu_checkbox)
         tab_general_layout.addWidget(general_group)
         tab_general_layout.addStretch()
         self.tabs.addTab(tab_general, tr("Geral"))
@@ -395,6 +401,7 @@ class SettingsDialog(QDialog):
 
         self.autostart_checkbox.setChecked(bool(self.config.get("autostart", True)))
         self.auto_reconnect_checkbox.setChecked(bool(self.config.get("auto_reconnect", True)))
+        self.context_menu_checkbox.setChecked(bool(self.config.get("context_menu_integration", True)))
 
         lang = str(self.config.get("language", "pt_BR"))
         index = self.lang_combo.findData(lang)
@@ -932,10 +939,12 @@ class SettingsDialog(QDialog):
         language = self.lang_combo.currentData() or "pt_BR"
         theme = self.theme_combo.currentData() or "auto"
         autostart = self.autostart_checkbox.isChecked()
+        context_menu_enabled = self.context_menu_checkbox.isChecked()
         use_keyring = self.keyring_checkbox.isChecked()
         language_changed = language != str(self.config.get("language", "pt_BR"))
         theme_changed = theme != str(self.config.get("theme", "auto"))
         bwlimit_changed = bwlimit != str(self.config.get("bwlimit", "off"))
+        context_menu_changed = context_menu_enabled != bool(self.config.get("context_menu_integration", True))
         mount_opts_changed = (
             cache_size != str(self.config.get("vfs_cache_max_size", "2G"))
             or cache_age != str(self.config.get("vfs_cache_max_age", "24h"))
@@ -966,6 +975,7 @@ class SettingsDialog(QDialog):
         self.config["vfs_cache_mode"] = vfs_mode
         self.config["autostart"] = autostart
         self.config["auto_reconnect"] = self.auto_reconnect_checkbox.isChecked()
+        self.config["context_menu_integration"] = context_menu_enabled
         self.config["use_system_keyring"] = use_keyring
         self.config["language"] = language
         self.config["theme"] = theme
@@ -975,6 +985,7 @@ class SettingsDialog(QDialog):
             self.language_changed = language_changed
             self.theme_changed = theme_changed
             self.bwlimit_changed = bwlimit_changed
+            self.context_menu_changed = context_menu_changed
             self.apply_theme(theme)
             if language_changed:
                 set_language(language)

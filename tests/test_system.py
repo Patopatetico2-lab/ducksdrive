@@ -543,6 +543,7 @@ class TestContextMenusAndKeyringEncryption:
         kde_txt = kde_menu.read_text(encoding="utf-8")
         assert "/usr/bin/ducksdrive --action copy-link %f" in kde_txt
         assert "/usr/bin/ducksdrive --action open-web %f" in kde_txt
+        assert "X-KDE-Protocols=file" in kde_txt
 
         nautilus_link = xdg_data / "nautilus" / "scripts" / "DucksDrive - Copiar Link"
         assert nautilus_link.is_file()
@@ -558,7 +559,38 @@ class TestContextMenusAndKeyringEncryption:
                     assert filemanager_integration.run_context_action("copy-link", str(doc_file)) == 0
                     mock_clip.assert_called_once_with("https://drive.google.com/x")
 
+        # When no CLI clipboard tool succeeds, warn clearly with install hint + link
+        with patch("ducksdrive.core.rclone_config.create_public_link", return_value=(True, "https://drive.google.com/x")):
+            with patch("ducksdrive.system.filemanager_integration.copy_text_to_clipboard_cli", return_value=False):
+                with patch("ducksdrive.system.notifications.notify_warning") as mock_warn:
+                    assert filemanager_integration.run_context_action("copy-link", str(doc_file)) == 0
+                    mock_warn.assert_called_once()
+                    warn_msg = mock_warn.call_args.args[1]
+                    assert "wl-clipboard" in warn_msg
+                    assert "https://drive.google.com/x" in warn_msg
+
+        # Inside Flatpak, host ~/.local/share must be used instead of sandboxed XDG_DATA_HOME
+        fake_home = tmp_path / "flatpak_home"
+        with monkeypatch.context() as mp:
+            mp.setenv("FLATPAK_ID", "io.github.patopatetico2_lab.ducksdrive")
+            mp.setattr(os.path, "expanduser", lambda p: str(fake_home) if p == "~" else os.path.normpath(p))
+            assert filemanager_integration._get_host_xdg_data_dir() == str(fake_home / ".local" / "share")
+
+        # Switching app language to en_US must retranslate KDE, Nemo, and Nautilus entries (and clean old script names)
+        from ducksdrive.i18n import set_language
+
+        set_language("en_US")
+        try:
+            assert filemanager_integration.install_filemanager_context_menus() is True
+            assert "Copy Shareable Link (DucksDrive)" in kde_menu.read_text(encoding="utf-8")
+            assert "Open on Web (DucksDrive)" in kde_menu.read_text(encoding="utf-8")
+            assert "Copy Shareable Link (DucksDrive)" in nemo_link.read_text(encoding="utf-8")
+            assert not nautilus_link.exists()
+            assert (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Link").is_file()
+        finally:
+            set_language("pt_BR")
+
         assert filemanager_integration.remove_filemanager_context_menus() is True
         assert not kde_menu.exists()
-        assert not nautilus_link.exists()
+        assert not (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Link").exists()
         assert not nemo_link.exists()

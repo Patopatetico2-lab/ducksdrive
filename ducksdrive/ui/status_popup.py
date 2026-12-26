@@ -131,6 +131,7 @@ class StatusPopup(QWidget):
         self._theme_pref: Optional[str] = None
         self._applied_theme_state: Optional[tuple[bool, str, str]] = None
         self._latest_stats: Optional[StatsData] = None
+        self._inhibitor_pending_count: int = 0
         self._configured_remotes: list[str] = []
         self._remote_speed_history: dict[str, deque[float]] = {}
         self._drag_pos: Optional[QPoint] = None
@@ -845,6 +846,21 @@ class StatusPopup(QWidget):
         self.btn_turbo.setToolTip(
             tr("Enviar ou baixar pastas grandes com velocidade máxima")
         )
+        if self._latest_stats is not None and self._latest_stats.is_online:
+            vfs_cache_bytes = getattr(self._latest_stats, "vfs_disk_cache_bytes", 0)
+            cache_str = format_bytes(vfs_cache_bytes)
+            q_str = (
+                tr("%d na fila") % self._latest_stats.vfs_queue_count
+                if self._latest_stats.vfs_queue_count > 0
+                else tr("0 na fila")
+            )
+            self.lbl_vfs_info.setText(f"{cache_str} • {q_str}")
+        else:
+            self.lbl_vfs_info.setText(tr("Desconectado"))
+        if self._inhibitor_pending_count > 0:
+            self.lbl_inhibitor_banner.setText(
+                tr("⚠️ Desligamento Adiado: %d arquivo(s) gravando na nuvem") % self._inhibitor_pending_count
+            )
         if self._latest_stats is not None and self._latest_stats.is_online and self._latest_stats.errors_count > 0:
             self.btn_error_banner.setText(
                 tr("⚠️ %d erro(s) na sincronização — Ver Logs") % self._latest_stats.errors_count
@@ -1684,9 +1700,10 @@ class StatusPopup(QWidget):
 
     def set_inhibitor_active(self, is_locked: bool, pending_count: int = 0) -> None:
         """Displays or hides the system shutdown delay warning banner."""
-        if is_locked and pending_count > 0:
+        self._inhibitor_pending_count = pending_count if is_locked and pending_count > 0 else 0
+        if self._inhibitor_pending_count > 0:
             self.lbl_inhibitor_banner.setText(
-                tr("⚠️ Desligamento Adiado: %d arquivo(s) gravando na nuvem") % pending_count
+                tr("⚠️ Desligamento Adiado: %d arquivo(s) gravando na nuvem") % self._inhibitor_pending_count
             )
             self.lbl_inhibitor_banner.show()
         else:
