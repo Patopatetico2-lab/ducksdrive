@@ -31,10 +31,12 @@ from ducksdrive.core.rclone_config import TaskRunner, get_clean_env
 from ducksdrive.core.rclone_daemon import RcloneDaemon, get_rc_socket_dir, is_path_mounted
 from ducksdrive.core.rclone_settings import (
     CONFIG_DIR,
+    CONFIG_FILE,
     _sync_autostart,
     apply_app_theme,
     get_auto_mount_remotes,
     load_config,
+    resolve_initial_language,
     save_active_remotes,
     save_config,
     save_last_remote,
@@ -363,7 +365,11 @@ class RcloneAppController(QObject):
         # Check for updates in background (non-blocking)
         try:
             self._update_worker = UpdateCheckWorker(force=False)
-            self._update_worker.update_available.connect(self.tray.notify_update_available)
+            self._update_worker.check_finished.connect(
+                lambda has_upd, ver, url, notes: (
+                    self.tray.notify_update_available(ver, url, notes) if has_upd else None
+                )
+            )
             self._update_worker.start()
         except Exception as exc:
             logger.debug("Failed to start background update checker: %s", exc)
@@ -644,8 +650,7 @@ def main() -> None:
     """Main entrypoint function."""
     action_args = _parse_action_args(sys.argv[1:])
     if action_args is not None:
-        cfg_action = load_config()
-        set_language(str(cfg_action.get("language") or "pt_BR"))
+        set_language(resolve_initial_language())
         sys.exit(run_context_action(action_args[0], action_args[1]))
 
     is_autostart = "--autostart" in sys.argv[1:]
@@ -664,8 +669,11 @@ def main() -> None:
     set_system_default_palette(SYSTEM_DEFAULT_PALETTE)
 
     # Initialize language and theme
+    first_boot = not os.path.exists(CONFIG_FILE)
     cfg = load_config()
-    set_language(cfg.get("language", "pt_BR"))
+    initial_lang = resolve_initial_language()
+    cfg["language"] = initial_lang
+    set_language(initial_lang)
     apply_app_theme(str(cfg.get("theme") or "auto"))
 
     # 1. Enforce Single Instance via QLockFile (before mutating autostart or spawning workers)
@@ -689,6 +697,8 @@ def main() -> None:
         sys.exit(0)
 
     # Synchronize autostart desktop file and file-manager context menus once single-instance lock is held
+    if first_boot:
+        save_config(cfg)
     _sync_autostart(bool(cfg.get("autostart", True)))
     try:
         if bool(cfg.get("context_menu_integration", True)):

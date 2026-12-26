@@ -68,7 +68,7 @@ def _write_cache(latest_version: str, release_url: str, release_notes: str) -> N
                     "timestamp": time.time(),
                     "latest_version": latest_version,
                     "release_url": release_url,
-                    "release_notes": release_notes[:1000] if release_notes else "",
+                    "release_notes": release_notes[:4000] if release_notes else "",
                 },
                 f,
                 indent=2,

@@ -298,3 +298,63 @@ class RecentTransferItem(QWidget):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+
+def show_release_notes_dialog(
+    parent: Optional[QWidget],
+    latest_ver: str,
+    release_url: str,
+    release_notes: str = "",
+) -> bool:
+    """Shows an in-app dialog displaying release notes before opening the download page."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QDialog, QPushButton, QTextBrowser
+
+    from ducksdrive.system.updater import APP_VERSION
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(tr("Atualização Disponível"))
+    dialog.setMinimumWidth(460)
+
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(16, 14, 16, 14)
+    layout.setSpacing(10)
+
+    header = QLabel(
+        tr("Uma nova versão do DucksDrive (%s) está disponível (atual: v%s).") % (latest_ver, APP_VERSION)
+    )
+    header.setWordWrap(True)
+    header.setStyleSheet("font-weight: bold; font-size: 10pt;")
+    layout.addWidget(header)
+
+    subtitle = QLabel(tr("Novidades desta versão:"))
+    layout.addWidget(subtitle)
+
+    browser = QTextBrowser()
+    browser.setReadOnly(True)
+    browser.setOpenExternalLinks(True)
+    browser.setMinimumHeight(190)
+    notes_clean = (release_notes or "").strip()
+    if notes_clean:
+        browser.setMarkdown(notes_clean)
+    else:
+        browser.setPlainText(tr("Consulte os detalhes completos na página oficial da release no GitHub."))
+    layout.addWidget(browser, 1)
+
+    btn_row = QHBoxLayout()
+    btn_row.addStretch()
+    btn_later = QPushButton(tr("Agora Não"))
+    btn_later.clicked.connect(dialog.reject)
+    btn_row.addWidget(btn_later)
+
+    btn_open = QPushButton(tr("Abrir Página de Download"))
+    btn_open.setDefault(True)
+    btn_open.clicked.connect(dialog.accept)
+    btn_row.addWidget(btn_open)
+    layout.addLayout(btn_row)
+
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        QDesktopServices.openUrl(QUrl(release_url))
+        return True
+    return False

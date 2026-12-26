@@ -174,6 +174,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self._connected_daemon_ids: set[int] = set()
         self.latest_stats: Optional[StatsData] = None
         self._latest_update_version: str = ""
+        self._latest_release_notes: str = ""
         self._remote_latest_stats: dict[str, StatsData] = {}
         self._was_syncing = False
         self._idle_confirm_polls = 0
@@ -205,6 +206,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
             window_mode=not tray_available,
         )
         self.status_popup._tray = self
+        self.status_popup.request_open_settings.connect(self._show_settings_dialog)
 
         self._remote_vfs_queue: dict[str, int] = {}
         self.inhibitor = VFSInhibitorManager(self, notify_on_release=False)
@@ -380,13 +382,24 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self._populate_remotes_menu(force=True)
 
     def _open_update_url(self) -> None:
-        """Opens GitHub releases page in default web browser."""
+        """Shows in-app release notes dialog (or opens GitHub releases page directly)."""
+        if self._latest_update_version:
+            from ducksdrive.ui.popup_widgets import show_release_notes_dialog
+
+            show_release_notes_dialog(
+                None,
+                self._latest_update_version,
+                self._latest_release_url,
+                self._latest_release_notes,
+            )
+            return
         QDesktopServices.openUrl(QUrl(self._latest_release_url))
 
-    def notify_update_available(self, latest_ver: str, release_url: str) -> None:
+    def notify_update_available(self, latest_ver: str, release_url: str, release_notes: str = "") -> None:
         """Shows update action in menu and displays a tray message if available."""
         self._latest_update_version = latest_ver
         self._latest_release_url = release_url
+        self._latest_release_notes = release_notes
         update_label = tr("★ Nova versão %s disponível!") % latest_ver
         self.action_update.setText(update_label)
         self.action_update.setVisible(True)

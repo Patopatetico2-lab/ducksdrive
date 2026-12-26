@@ -1002,3 +1002,60 @@ class TestDriveOAuthAndDirectAuth:
         assert "SECRET" not in masked
         assert "service_account_credentials ******" in masked
         assert "--drive-service-account-credentials=******" in masked
+
+
+class TestV115Helpers:
+    def test_detect_system_language_and_resolve_initial_language(self, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_settings
+        from ducksdrive.i18n import detect_system_language
+
+        assert detect_system_language({"LANG": "pt_BR.UTF-8"}) == "pt_BR"
+        assert detect_system_language({"LC_ALL": "en_US.UTF-8", "LANG": "pt_BR.UTF-8"}) == "en_US"
+        assert detect_system_language({"LANGUAGE": "fr:pt", "LANG": "pt_BR.UTF-8"}) == "en_US"
+        assert detect_system_language({"LANG": "C.UTF-8"}) in ("pt_BR", "en_US")
+
+        cfg_missing = tmp_path / "missing.json"
+        monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
+        assert rclone_settings.resolve_initial_language(str(cfg_missing)) == "en_US"
+
+        cfg_saved = tmp_path / "saved.json"
+        cfg_saved.write_text('{"language": "pt_BR"}', encoding="utf-8")
+        assert rclone_settings.resolve_initial_language(str(cfg_saved)) == "pt_BR"
+
+    def test_parse_size_to_bytes(self):
+        from ducksdrive.core.rclone_settings import parse_size_to_bytes
+
+        assert parse_size_to_bytes("2G") == 2 * 1024**3
+        assert parse_size_to_bytes("500M") == 500 * 1024**2
+        assert parse_size_to_bytes("1.5T") == int(round(1.5 * 1024**4))
+        assert parse_size_to_bytes("512K") == 512 * 1024
+        assert parse_size_to_bytes("1024") == 1024
+        assert parse_size_to_bytes("off") == 0
+        assert parse_size_to_bytes("") == 0
+        assert parse_size_to_bytes("invalid") == 0
+
+    def test_get_remote_oauth_health(self, tmp_path, monkeypatch):
+        import json
+        from datetime import datetime, timedelta, timezone
+        from ducksdrive.core import rclone_config
+
+        conf = tmp_path / "rclone.conf"
+        monkeypatch.setattr(rclone_config, "_get_default_rclone_conf_path", lambda: str(conf))
+
+        # Expiring Go nanosecond UTC 'Z' timestamp without refresh_token -> expiring_no_refresh
+        soon = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
+        tok_soon = json.dumps({"access_token": "abc", "expiry": soon})
+        tok_ok = json.dumps({"access_token": "abc", "refresh_token": "rt", "expiry": soon})
+        conf.write_text(
+            f"[gd_expiring]\ntype = drive\ntoken = {tok_soon}\n\n"
+            f"[gd_healthy]\ntype = drive\ntoken = {tok_ok}\n\n"
+            "[gd_bad]\ntype = drive\ntoken = {not-json\n",
+            encoding="utf-8",
+        )
+        assert rclone_config.get_remote_oauth_health("gd_expiring") == "expiring_no_refresh"
+        assert rclone_config.get_remote_oauth_health("gd_healthy") is None
+        assert rclone_config.get_remote_oauth_health("gd_bad") == "invalid_token"
+        assert rclone_config.get_remote_oauth_health("missing") is None
+
+        conf.write_text("RCLONE_ENCRYPT_V0:\nabcdef\n", encoding="utf-8")
+        assert rclone_config.get_remote_oauth_health("gd_expiring") is None

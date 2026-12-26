@@ -18,7 +18,7 @@ import shutil
 import socket
 import sys
 import tempfile
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +144,36 @@ QUICK_BANDWIDTH_PRESETS: tuple[tuple[str, str], ...] = (
 
 _CONFIG_CACHE: Dict[str, Any] | None = None
 _CONFIG_MTIME: float | None = None
+
+
+def resolve_initial_language(config_file: Optional[str] = None) -> str:
+    """Returns persisted language from config.json if valid, else detects from system locale."""
+    target = config_file or CONFIG_FILE
+    if os.path.isfile(target):
+        try:
+            with open(target, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("language") in ("pt_BR", "en_US"):
+                return str(data["language"])
+        except Exception as e:
+            logger.debug("Failed to read language from %s: %s", target, e)
+    from ducksdrive.i18n import detect_system_language
+
+    return detect_system_language()
+
+
+def parse_size_to_bytes(size_str: str) -> int:
+    """Parses human sizes like '2G', '500M', '1.5T', '512K' into integer bytes; returns 0 on invalid/off."""
+    raw = str(size_str or "").strip()
+    if not raw or raw.lower() == "off":
+        return 0
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT])?I?B?\s*$", raw, re.IGNORECASE)
+    if not m:
+        return 0
+    num = float(m.group(1))
+    unit = (m.group(2) or "").upper()
+    multipliers = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+    return int(round(num * multipliers.get(unit, 1)))
 
 
 def _atomic_write_file(target_path: str, content: str) -> None:

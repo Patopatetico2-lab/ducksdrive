@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import time
 from collections import deque
+from datetime import datetime, timezone
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
@@ -494,6 +495,64 @@ def get_drive_client_credentials(remote_name: str) -> Tuple[str, str]:
     except OSError:
         return "", ""
     return client_id, client_secret
+
+
+def get_remote_oauth_health(remote_name: str) -> Optional[str]:
+    """
+    Checks OAuth token health directly from an unencrypted rclone.conf (safe on GUI thread).
+    Returns 'invalid_token', 'expiring_no_refresh', or None when healthy/unknown/encrypted.
+    Never logs token contents.
+    """
+    clean_name = remote_name.rstrip(":")
+    conf_path = _get_default_rclone_conf_path()
+    if not os.path.isfile(conf_path):
+        return None
+    in_section = False
+    raw_token = ""
+    try:
+        with open(conf_path, "r", encoding="utf-8", errors="ignore") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or line.startswith(";"):
+                    continue
+                if "RCLONE_ENCRYPT" in line or "RCLONE ENCRYPTED" in line.upper():
+                    return None
+                if line.startswith("[") and line.endswith("]"):
+                    in_section = line[1:-1].strip() == clean_name
+                    continue
+                if in_section and "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip().lower() == "token":
+                        raw_token = v.strip()
+                        break
+    except OSError:
+        return None
+
+    if not raw_token:
+        return None
+    try:
+        tok = json.loads(raw_token)
+    except Exception:
+        return "invalid_token"
+    if not isinstance(tok, dict):
+        return "invalid_token"
+
+    refresh_token = str(tok.get("refresh_token") or "").strip()
+    expiry_raw = str(tok.get("expiry") or "").strip()
+    if not refresh_token and expiry_raw:
+        # Sanitize Go/rclone RFC3339 nanosecond timestamps and trailing 'Z' for Python 3.10 fromisoformat().
+        expiry_norm = re.sub(r"\.(\d{6})\d+", r".\1", expiry_raw)
+        if expiry_norm.endswith(("Z", "z")):
+            expiry_norm = expiry_norm[:-1] + "+00:00"
+        try:
+            exp_dt = datetime.fromisoformat(expiry_norm)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if (exp_dt.astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds() <= 86400:
+                return "expiring_no_refresh"
+        except ValueError:
+            return None
+    return None
 
 
 def _backup_rclone_conf(use_subprocess: bool = False) -> None:

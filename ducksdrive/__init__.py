@@ -5,5 +5,5 @@ Official Website: https://patopatetico2-lab.github.io/ducksdrive/
 Source Repository: https://github.com/Patopatetico2-lab/ducksdrive
 """
 
-__version__ = "1.1.4"
+__version__ = "1.1.5"
 __all__ = ["__version__"]

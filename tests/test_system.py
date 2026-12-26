@@ -576,21 +576,70 @@ class TestContextMenusAndKeyringEncryption:
             mp.setattr(os.path, "expanduser", lambda p: str(fake_home) if p == "~" else os.path.normpath(p))
             assert filemanager_integration._get_host_xdg_data_dir() == str(fake_home / ".local" / "share")
 
+        # copy-path action copies remote:relative/path
+        with patch("ducksdrive.system.filemanager_integration.copy_text_to_clipboard_cli", return_value=True) as mock_clip:
+            with patch("ducksdrive.system.notifications.notify_info") as mock_info:
+                assert filemanager_integration.run_context_action("copy-path", str(doc_file)) == 0
+                mock_clip.assert_called_once_with("gdrive_work:Docs/plan.pdf")
+                mock_info.assert_called_once()
+
+        # Outside mount warning lists available configured cloud folders
+        with patch("ducksdrive.system.notifications.notify_warning") as mock_warn:
+            assert filemanager_integration.run_context_action("copy-link", "/etc/hosts") == 1
+            mock_warn.assert_called_once()
+            assert "gdrive_work" in mock_warn.call_args.args[1]
+
+        # Flatpak host clipboard fallback via flatpak-spawn --host
+        with monkeypatch.context() as mp:
+            mp.setenv("FLATPAK_ID", "io.github.patopatetico2_lab.ducksdrive")
+            mp.setenv("WAYLAND_DISPLAY", "wayland-0")
+            mp.setattr(
+                filemanager_integration.shutil,
+                "which",
+                lambda name: "/usr/bin/flatpak-spawn" if name == "flatpak-spawn" else None,
+            )
+            ok_proc = MagicMock(returncode=0)
+            with patch("ducksdrive.system.filemanager_integration.subprocess.run", return_value=ok_proc) as mock_run:
+                assert filemanager_integration.copy_text_to_clipboard_cli("hello") is True
+                assert mock_run.call_args.args[0] == ["/usr/bin/flatpak-spawn", "--host", "wl-copy"]
+
+        # Environment diagnostics returns distro install command when optional tools are missing
+        with monkeypatch.context() as mp:
+            mp.setenv("WAYLAND_DISPLAY", "wayland-0")
+            mp.setattr(filemanager_integration.os.path, "exists", lambda p: p == "/etc/arch-release")
+            mp.setattr(
+                filemanager_integration.shutil,
+                "which",
+                lambda name: "/usr/bin/fusermount3" if name == "fusermount3" else None,
+            )
+            with patch("ducksdrive.core.rclone_config.get_rclone_path", return_value="/usr/bin/rclone"):
+                items, cmd = filemanager_integration.collect_environment_diagnostics()
+            assert len(items) == 5
+            assert cmd.startswith("sudo pacman -S ")
+            assert "wl-clipboard" in cmd
+            assert "libsecret" in cmd
+
         # Switching app language to en_US must retranslate KDE, Nemo, and Nautilus entries (and clean old script names)
         from ducksdrive.i18n import set_language
 
         set_language("en_US")
         try:
             assert filemanager_integration.install_filemanager_context_menus() is True
-            assert "Copy Shareable Link (DucksDrive)" in kde_menu.read_text(encoding="utf-8")
-            assert "Open on Web (DucksDrive)" in kde_menu.read_text(encoding="utf-8")
+            kde_en = kde_menu.read_text(encoding="utf-8")
+            assert "Copy Shareable Link (DucksDrive)" in kde_en
+            assert "Copy Cloud Path (DucksDrive)" in kde_en
+            assert "Open on Web (DucksDrive)" in kde_en
             assert "Copy Shareable Link (DucksDrive)" in nemo_link.read_text(encoding="utf-8")
+            assert (xdg_data / "nemo" / "actions" / "ducksdrive-copy-path.nemo_action").is_file()
             assert not nautilus_link.exists()
             assert (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Link").is_file()
+            assert (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Cloud Path").is_file()
         finally:
             set_language("pt_BR")
 
         assert filemanager_integration.remove_filemanager_context_menus() is True
         assert not kde_menu.exists()
         assert not (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Link").exists()
+        assert not (xdg_data / "nautilus" / "scripts" / "DucksDrive - Copy Cloud Path").exists()
         assert not nemo_link.exists()
+        assert not (xdg_data / "nemo" / "actions" / "ducksdrive-copy-path.nemo_action").exists()

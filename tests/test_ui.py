@@ -1088,6 +1088,8 @@ class TestUIRegressions:
         from ducksdrive.ui.settings_dialog import SettingsDialog
 
         monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(tmp_path / "config.json"))
+        monkeypatch.setattr(rclone_settings, "_CONFIG_CACHE", None)
+        monkeypatch.setattr(rclone_settings, "_CONFIG_MTIME", None)
         monkeypatch.setattr(rclone_settings, "_sync_autostart", lambda _enabled: None)
         set_language("pt_BR")
 
@@ -1122,5 +1124,74 @@ class TestUIRegressions:
                 dlg.close()
         finally:
             set_language("pt_BR")
+            tray.status_popup.close()
+            tray.deleteLater()
+
+    def test_env_diagnostics_health_banners_and_release_notes_dialog(self, qapp, tmp_path, monkeypatch):
+        from ducksdrive.core import rclone_settings
+        from ducksdrive.core.rclone_stats import StatsData
+        from ducksdrive.i18n import set_language
+        from ducksdrive.ui import popup_widgets
+        from ducksdrive.ui.gui_tray import RcloneTrayIcon
+        from ducksdrive.ui.settings_dialog import SettingsDialog
+
+        monkeypatch.setattr(rclone_settings, "CONFIG_FILE", str(tmp_path / "config.json"))
+        monkeypatch.setattr(rclone_settings, "_CONFIG_CACHE", None)
+        monkeypatch.setattr(rclone_settings, "_CONFIG_MTIME", None)
+        monkeypatch.setattr(rclone_settings, "_sync_autostart", lambda _enabled: None)
+        set_language("pt_BR")
+
+        daemon = MagicMock()
+        daemon.current_remote = "gdrive"
+        daemon.is_running.return_value = True
+        daemon.state = "mounted"
+        daemon.mount_point = str(tmp_path / "gdrive")
+        daemon.rc_credentials = None
+
+        tray = RcloneTrayIcon(daemon=daemon, tray_available=False)
+        try:
+            tray.notify_update_available("v1.1.6", "https://example.com/v116", "- Fix A\n- Feature B")
+            assert tray._latest_release_notes == "- Fix A\n- Feature B"
+
+            with patch("PySide6.QtWidgets.QDialog.exec", return_value=0):
+                with patch("PySide6.QtGui.QDesktopServices.openUrl") as mock_open:
+                    assert popup_widgets.show_release_notes_dialog(None, "v1.1.6", "https://example.com/v116", "- Notes") is False
+                    mock_open.assert_not_called()
+
+            # Near-limit VFS cache banner triggers request_open_settings
+            tray.status_popup.show()
+            stats = StatsData(is_online=True, vfs_disk_cache_bytes=int(1.9 * 1024**3), vfs_queue_count=0)
+            with patch("ducksdrive.ui.status_popup.get_remote_oauth_health", return_value=None):
+                tray.status_popup._oauth_health_cache.clear()
+                tray.status_popup.update_stats(stats)
+            assert not tray.status_popup.btn_health_banner.isHidden()
+            assert tray.status_popup._health_banner_action == "cache"
+            opened_settings: list[bool] = []
+            tray.status_popup.request_open_settings.disconnect()
+            tray.status_popup.request_open_settings.connect(lambda: opened_settings.append(True))
+            tray.status_popup.btn_health_banner.click()
+            assert opened_settings == [True]
+
+            # OAuth issue takes precedence and opens remote settings
+            with patch("ducksdrive.ui.status_popup.get_remote_oauth_health", return_value="expiring_no_refresh"):
+                tray.status_popup._oauth_health_cache.clear()
+                tray.status_popup.update_stats(stats)
+            assert tray.status_popup._health_banner_action == "oauth"
+            assert "OAuth" in tray.status_popup.btn_health_banner.text()
+
+            # SettingsDialog keeps 3 tabs and renders Environment Diagnostics group
+            with patch(
+                "ducksdrive.system.filemanager_integration.collect_environment_diagnostics",
+                return_value=([("rclone", True, "rclone"), ("Área de transferência", False, "wl-copy")], "sudo pacman -S wl-clipboard"),
+            ):
+                dlg = SettingsDialog(daemon=daemon)
+                try:
+                    assert dlg.tabs.count() == 3
+                    assert "rclone" in dlg.env_items_label.text()
+                    assert dlg.env_cmd_input.text() == "sudo pacman -S wl-clipboard"
+                    assert not dlg.env_hint_row.isHidden()
+                finally:
+                    dlg.close()
+        finally:
             tray.status_popup.close()
             tray.deleteLater()

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -85,6 +86,7 @@ class SettingsDialog(QDialog):
         self._load_values()
         self.apply_theme(str(self.theme_combo.currentData() or self.config.get("theme") or "auto"))
         self._refresh_cache_usage()
+        self._refresh_env_diagnostics()
 
     def _get_known_daemons(self) -> list[Any]:
         """Returns a deduplicated list of all known RcloneDaemon instances."""
@@ -287,6 +289,45 @@ class SettingsDialog(QDialog):
         keyring_row.addWidget(self.btn_manage_keyring)
         keyring_layout.addLayout(keyring_row)
         tab_maint_layout.addWidget(keyring_group)
+
+        env_group = QGroupBox(tr("Ambiente do Sistema"))
+        env_layout = QVBoxLayout(env_group)
+        env_layout.setContentsMargins(12, 12, 12, 12)
+        env_layout.setSpacing(8)
+
+        env_top_row = QHBoxLayout()
+        env_top_row.setSpacing(8)
+        self.env_items_label = QLabel()
+        self.env_items_label.setWordWrap(True)
+        env_top_row.addWidget(self.env_items_label, 1)
+
+        self.btn_refresh_env = QPushButton(tr("Reverificar"))
+        self.btn_refresh_env.setFixedHeight(26)
+        self.btn_refresh_env.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_refresh_env.clicked.connect(self._refresh_env_diagnostics)
+        env_top_row.addWidget(self.btn_refresh_env, 0)
+        env_layout.addLayout(env_top_row)
+
+        self.env_hint_label = QLabel()
+        self.env_hint_label.setWordWrap(True)
+        env_layout.addWidget(self.env_hint_label)
+
+        self.env_hint_row = QWidget()
+        env_cmd_layout = QHBoxLayout(self.env_hint_row)
+        env_cmd_layout.setContentsMargins(0, 0, 0, 0)
+        env_cmd_layout.setSpacing(8)
+        self.env_cmd_input = QLineEdit()
+        self.env_cmd_input.setReadOnly(True)
+        env_cmd_layout.addWidget(self.env_cmd_input, 1)
+        self.btn_copy_env_cmd = QPushButton(tr("Copiar Comando"))
+        self.btn_copy_env_cmd.setFixedHeight(26)
+        self.btn_copy_env_cmd.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_copy_env_cmd.clicked.connect(self._copy_env_command)
+        env_cmd_layout.addWidget(self.btn_copy_env_cmd, 0)
+        self.env_hint_row.hide()
+        env_layout.addWidget(self.env_hint_row)
+
+        tab_maint_layout.addWidget(env_group)
 
         maint_group = QGroupBox(tr("Diagnóstico e Sistema"))
         maint_layout = QVBoxLayout(maint_group)
@@ -556,11 +597,39 @@ class SettingsDialog(QDialog):
         apply_app_theme(str(self.config.get("theme") or "auto"))
         super().reject()
 
+    def _refresh_env_diagnostics(self) -> None:
+        from ducksdrive.system.filemanager_integration import collect_environment_diagnostics
+
+        items, install_cmd = collect_environment_diagnostics()
+        self.env_items_label.setText("  •  ".join(f"{'✓' if ok else '✗'} {name}" for name, ok, _detail in items))
+        all_ok = all(ok for _, ok, _ in items)
+        self.btn_copy_env_cmd.setText(tr("Copiar Comando"))
+        if all_ok:
+            self.env_hint_label.setText(tr("Todos os componentes recomendados estão instalados."))
+            self.env_cmd_input.clear()
+            self.env_hint_row.hide()
+        elif install_cmd:
+            self.env_hint_label.setText(tr("Componentes opcionais ausentes. Para instalar:"))
+            self.env_cmd_input.setText(install_cmd)
+            self.env_hint_row.show()
+        else:
+            self.env_hint_label.setText(tr("Componentes ausentes. Para instalar:"))
+            self.env_cmd_input.clear()
+            self.env_hint_row.hide()
+
+    def _copy_env_command(self) -> None:
+        cmd = self.env_cmd_input.text().strip()
+        if not cmd:
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(cmd)
+        self.btn_copy_env_cmd.setText(tr("Copiado!"))
+
     def _on_check_updates(self) -> None:
         """Runs update check in background worker without freezing dialog."""
         from ducksdrive.system.updater import APP_VERSION, UpdateCheckWorker
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
+        from ducksdrive.ui.popup_widgets import show_release_notes_dialog
 
         self.btn_check_update.setEnabled(False)
         self.btn_check_update.setText(tr("Verificando..."))
@@ -574,16 +643,7 @@ class SettingsDialog(QDialog):
             self.btn_check_update.setEnabled(True)
             self.btn_check_update.setText(tr("Verificar Atualizações"))
             if has_update:
-                res = QMessageBox.question(
-                    self,
-                    tr("Atualização Disponível"),
-                    tr("Uma nova versão do DucksDrive (%s) está disponível.\nSua versão atual é v%s.\n\nDeseja abrir a página de download agora?")
-                    % (latest_ver, APP_VERSION),
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.Yes,
-                )
-                if res == QMessageBox.StandardButton.Yes:
-                    QDesktopServices.openUrl(QUrl(url))
+                show_release_notes_dialog(self, latest_ver, url, notes)
             else:
                 QMessageBox.information(
                     self,

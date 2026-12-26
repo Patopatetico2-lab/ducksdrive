@@ -76,6 +76,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1.5" date="2026-12-26">
+      <description>
+        <p>Live context-menu translation sync, Flatpak host integration, environment diagnostics, and health alerts: bundled rclone v1.76.1 (AppImage/Flatpak), three Google Drive login modes (browser OAuth with custom Client ID, manual token, Service Account JSON), live Dolphin/Nemo/Nautilus menu retranslation with X-KDE-Protocols=file and Copy Cloud Path action, Flatpak host ~/.local/share menus and host clipboard fallback, context_menu_integration toggle, clear missing wl-clipboard/xclip warning, first-boot system locale detection, System Environment diagnostics card with distro install command, OAuth and VFS cache near-limit health banners, and in-app release notes dialog.</p>
+      </description>
+    </release>
     <release version="1.1.4" date="2026-12-01">
       <description>
         <p>Multi-cloud stability, end-to-end encryption, native desktop polish, and bucket/subpath mounting: per-remote bucket/subfolder mount path for S3/R2/B2/SMB/SFTP/WebDAV, optional Google Drive OAuth Client ID/Secret in new cloud wizard with non-blocking updates, full rclone.conf password validation and one-click encryption/decryption in GUI, native KDE Dolphin &amp; GNOME Nautilus context menu actions (Copy Shareable Link for files &amp; folders / Open on Web), QtDBus bundled in AppImage &amp; .deb for sleep/wake reconnect, aggregated multi-mount sync indicator, false-positive API throttling fix at 99-100%, per-remote log collection and stronger diagnostic sanitization.</p>

@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from ducksdrive.i18n import tr
 from ducksdrive.resources import get_icon_path
-from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, Slot
+from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, Signal, Slot
 from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -37,9 +37,15 @@ from PySide6.QtWidgets import (
 )
 
 from ducksdrive.system.filemanager_integration import open_local_folder
-from ducksdrive.core.rclone_config import TaskRunner
+from ducksdrive.core.rclone_config import TaskRunner, get_remote_oauth_health
 from ducksdrive.core.rclone_daemon import RcloneDaemon, is_path_mounted
-from ducksdrive.core.rclone_settings import QUICK_BANDWIDTH_PRESETS, is_dark_theme_active
+from ducksdrive.core.rclone_settings import (
+    QUICK_BANDWIDTH_PRESETS,
+    get_remote_config,
+    is_dark_theme_active,
+    load_config,
+    parse_size_to_bytes,
+)
 from ducksdrive.core.rclone_stats import (
     StatsData,
     format_bytes,
@@ -78,6 +84,8 @@ class StatusPopup(QWidget):
     Floating status panel acting as a native system tray popup window or standalone dashboard window.
     Supports both tray mode (Qt.Tool) and window mode (Qt.Window) for environments without a tray (e.g. GNOME Vanilla).
     """
+
+    request_open_settings = Signal()
 
     def __init__(
         self,
@@ -132,6 +140,8 @@ class StatusPopup(QWidget):
         self._applied_theme_state: Optional[tuple[bool, str, str]] = None
         self._latest_stats: Optional[StatsData] = None
         self._inhibitor_pending_count: int = 0
+        self._health_banner_action: str = ""
+        self._oauth_health_cache: dict[str, tuple[float, Optional[str]]] = {}
         self._configured_remotes: list[str] = []
         self._remote_speed_history: dict[str, deque[float]] = {}
         self._drag_pos: Optional[QPoint] = None
@@ -355,6 +365,13 @@ class StatusPopup(QWidget):
         self.btn_error_banner.clicked.connect(self._open_error_logs)
         self.btn_error_banner.hide()
         main_layout.addWidget(self.btn_error_banner)
+
+        # Clickable Health Banner (OAuth reconnection or VFS cache near limit)
+        self.btn_health_banner = QPushButton()
+        self.btn_health_banner.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_health_banner.clicked.connect(self._on_health_banner_clicked)
+        self.btn_health_banner.hide()
+        main_layout.addWidget(self.btn_health_banner)
 
         # 3. Network & VFS Cache Controls Card (aligned grid)
         self.controls_card = QFrame()
@@ -696,6 +713,26 @@ class StatusPopup(QWidget):
             }}
         """)
 
+        hlt_bg = "rgba(243, 156, 18, 0.16)" if self.is_dark else "#fef5e7"
+        hlt_fg = "#f5b041" if self.is_dark else "#b9770e"
+        hlt_bd = "#e67e22"
+        hlt_hv = "rgba(243, 156, 18, 0.28)" if self.is_dark else "#fdebd0"
+        self.btn_health_banner.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {hlt_bg};
+                color: {hlt_fg};
+                border: 1px solid {hlt_bd};
+                border-radius: 6px;
+                font-weight: bold;
+                font-size: 8.5pt;
+                padding: 5px 8px;
+                text-align: center;
+            }}
+            QPushButton:hover {{
+                background-color: {hlt_hv};
+            }}
+        """)
+
         self.btn_menu.setStyleSheet(f"""
             QPushButton {{
                 background-color: {close_bg};
@@ -848,15 +885,17 @@ class StatusPopup(QWidget):
         )
         if self._latest_stats is not None and self._latest_stats.is_online:
             vfs_cache_bytes = getattr(self._latest_stats, "vfs_disk_cache_bytes", 0)
-            cache_str = format_bytes(vfs_cache_bytes)
-            q_str = (
-                tr("%d na fila") % self._latest_stats.vfs_queue_count
-                if self._latest_stats.vfs_queue_count > 0
-                else tr("0 na fila")
-            )
-            self.lbl_vfs_info.setText(f"{cache_str} • {q_str}")
+            active_d_for_r = self.get_active_daemon()
+            clean_r_health = (
+                self.current_remote_name
+                or (active_d_for_r.current_remote if active_d_for_r is not None else "")
+                or ""
+            ).rstrip(":")
+            self._update_vfs_and_health_ui(clean_r_health, vfs_cache_bytes, self._latest_stats.vfs_queue_count)
         else:
             self.lbl_vfs_info.setText(tr("Desconectado"))
+            self.lbl_vfs_info.setToolTip("")
+            self.btn_health_banner.hide()
         if self._inhibitor_pending_count > 0:
             self.lbl_inhibitor_banner.setText(
                 tr("⚠️ Desligamento Adiado: %d arquivo(s) gravando na nuvem") % self._inhibitor_pending_count
@@ -1396,12 +1435,8 @@ class StatusPopup(QWidget):
 
             self.combo_bwlimit.setEnabled(True)
             self.btn_clear_inactive.setEnabled(True)
-            speed_col = "#5dade2" if self.is_dark else "#2980b9"
-            self.lbl_vfs_info.setStyleSheet(f"font-size: 8.5pt; font-weight: bold; color: {speed_col};")
             vfs_cache_bytes = getattr(stats, "vfs_disk_cache_bytes", 0)
-            cache_str = format_bytes(vfs_cache_bytes)
-            q_str = tr("%d na fila") % stats.vfs_queue_count if stats.vfs_queue_count > 0 else tr("0 na fila")
-            self.lbl_vfs_info.setText(f"{cache_str} • {q_str}")
+            self._update_vfs_and_health_ui(clean_remote, vfs_cache_bytes, stats.vfs_queue_count)
 
             if stats.active_transfers:
                 self.empty_label.hide()
@@ -1493,8 +1528,11 @@ class StatusPopup(QWidget):
             muted_col = "#9ca5b0" if self.is_dark else "#6c7a89"
             self.lbl_vfs_info.setStyleSheet(f"font-size: 8.5pt; color: {muted_col};")
             self.lbl_vfs_info.setText(tr("Desconectado"))
+            self.lbl_vfs_info.setToolTip("")
             self.lbl_inhibitor_banner.hide()
             self.btn_error_banner.hide()
+            self.btn_health_banner.hide()
+            self._health_banner_action = ""
             if not self._has_any_known_remote():
                 self.empty_label.setText(
                     tr("Nenhuma nuvem configurada ainda.\nClique em '+ Adicionar Nuvem' abaixo para começar.")
@@ -1509,6 +1547,63 @@ class StatusPopup(QWidget):
         self.btn_open.setEnabled(is_run)
         self.btn_refresh.setEnabled(is_run)
         self.btn_turbo.setEnabled(is_run)
+
+    def _on_health_banner_clicked(self) -> None:
+        if self._health_banner_action == "oauth":
+            self._open_current_remote_settings()
+        elif self._health_banner_action == "cache":
+            self.request_open_settings.emit()
+
+    def _get_cached_oauth_health(self, clean_remote: str) -> Optional[str]:
+        if not clean_remote:
+            return None
+        now = time.monotonic()
+        cached = self._oauth_health_cache.get(clean_remote)
+        if cached is not None and (now - cached[0]) < 30.0:
+            return cached[1]
+        issue = get_remote_oauth_health(clean_remote)
+        self._oauth_health_cache[clean_remote] = (now, issue)
+        return issue
+
+    def _update_vfs_and_health_ui(self, clean_remote: str, vfs_cache_bytes: int, vfs_queue_count: int) -> None:
+        rem_max = str(get_remote_config(clean_remote).get("vfs_cache_max_size") or "").strip() if clean_remote else ""
+        max_str = rem_max or str(load_config().get("vfs_cache_max_size", "2G"))
+        max_bytes = parse_size_to_bytes(max_str)
+        cache_str = format_bytes(vfs_cache_bytes)
+        q_str = tr("%d na fila") % vfs_queue_count if vfs_queue_count > 0 else tr("0 na fila")
+
+        if max_bytes > 0 and vfs_cache_bytes >= int(max_bytes * 0.85):
+            pct = min(999, int(round((vfs_cache_bytes / max_bytes) * 100)))
+            warn_col = "#e74c3c" if pct >= 95 else ("#f39c12" if self.is_dark else "#d35400")
+            self.lbl_vfs_info.setStyleSheet(f"font-size: 8.5pt; font-weight: bold; color: {warn_col};")
+            self.lbl_vfs_info.setText(f"{cache_str} ({pct}%) ⚠️ • {q_str}")
+            self.lbl_vfs_info.setToolTip(
+                tr("O cache VFS está próximo do limite (%s). Use Configurações -> Limpar Cache Agora ou aumente o limite.")
+                % max_str
+            )
+        else:
+            speed_col = "#5dade2" if self.is_dark else "#2980b9"
+            self.lbl_vfs_info.setStyleSheet(f"font-size: 8.5pt; font-weight: bold; color: {speed_col};")
+            self.lbl_vfs_info.setText(f"{cache_str} • {q_str}")
+            self.lbl_vfs_info.setToolTip("")
+
+        oauth_issue = self._get_cached_oauth_health(clean_remote)
+        if oauth_issue is not None:
+            self._health_banner_action = "oauth"
+            self.btn_health_banner.setText(
+                tr("🔑 Sessão OAuth de '%s' precisa ser reconectada — Configurar") % clean_remote
+            )
+            self.btn_health_banner.show()
+        elif max_bytes > 0 and vfs_cache_bytes >= int(max_bytes * 0.90):
+            pct = min(999, int(round((vfs_cache_bytes / max_bytes) * 100)))
+            self._health_banner_action = "cache"
+            self.btn_health_banner.setText(
+                tr("⚠️ Cache local em %d%% do limite (%s) — Abrir Configurações") % (pct, max_str)
+            )
+            self.btn_health_banner.show()
+        else:
+            self._health_banner_action = ""
+            self.btn_health_banner.hide()
 
     def _on_pin_toggled(self, checked: bool) -> None:
         self.is_pinned = bool(checked)

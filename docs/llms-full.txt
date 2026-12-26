@@ -4,7 +4,7 @@
 > Site Oficial (PT-BR): https://patopatetico2-lab.github.io/ducksdrive/
 > Source Code: https://github.com/Patopatetico2-lab/ducksdrive
 > Downloads / Releases: https://github.com/Patopatetico2-lab/ducksdrive/releases
-> Latest Tagged Release: v1.1.4 (Flatpak ID: `io.github.patopatetico2_lab.ducksdrive`)
+> Latest Tagged Release: v1.1.5 (Flatpak ID: `io.github.patopatetico2_lab.ducksdrive`)
 
 ## Overview
 
@@ -30,7 +30,7 @@ DucksDrive is a free, MIT-licensed desktop client and graphical user interface (
 ## Google Drive OAuth & April 1, 2027 Quota Note
 
 - rclone has **not** discontinued OAuth. Google introduced Drive API **Standard** (free, rate-limited) and **Scaled** (paid beyond daily allowances) usage tiers taking effect on **April 1, 2027** (`https://developers.google.com/workspace/drive/api/guides/quotas`). Per rclone issue #9580 (`https://github.com/rclone/rclone/issues/9580`), rclone's shared `client_id` doesn't need to be removed but is expected to face heavy rate limiting starting then.
-- On `main` (next release after `v1.1.4`), DucksDrive bundles **rclone v1.76.1** (AppImage/Flatpak) and provides **3 explicit Google Drive login modes**:
+- Starting in `v1.1.5`, DucksDrive bundles **rclone v1.76.1** (AppImage/Flatpak) and provides **3 explicit Google Drive login modes**:
   1. **Browser OAuth** (rclone shared client ID or custom `Client ID` / `Client Secret`, with automatic reconnect prompt when changed in Cloud Settings).
   2. **Manual OAuth token** (`rclone authorize "drive"`, no browser required).
   3. **Service Account JSON** (with validation warning if an OAuth client JSON is picked by mistake).
@@ -46,22 +46,22 @@ DucksDrive is a free, MIT-licensed desktop client and graphical user interface (
 | File Manager Bookmarks & Share Menu | Dolphin, Nautilus, Thunar, Nemo | Extensions | Windows Explorer | No |
 | Multi-Cloud & `rclone crypt` Wizard | Built-in GUI wizard | Google Drive / OneDrive / Dropbox | Paid tiers for extra clouds | Manual CLI setup |
 
-## Installation Commands on Linux (v1.1.4)
+## Installation Commands on Linux (v1.1.5)
 
 ### Arch Linux / CachyOS / Manjaro
 ```bash
-curl -Lo /tmp/ducksdrive-1.1.4-1-any.pkg.tar.zst https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.4/ducksdrive-1.1.4-1-any.pkg.tar.zst && sudo pacman -U /tmp/ducksdrive-1.1.4-1-any.pkg.tar.zst && rm -f /tmp/ducksdrive-1.1.4-1-any.pkg.tar.zst
+curl -Lo /tmp/ducksdrive-1.1.5-1-any.pkg.tar.zst https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.5/ducksdrive-1.1.5-1-any.pkg.tar.zst && sudo pacman -U /tmp/ducksdrive-1.1.5-1-any.pkg.tar.zst && rm -f /tmp/ducksdrive-1.1.5-1-any.pkg.tar.zst
 ```
 Or build from source with `makepkg -si`.
 
 ### Debian / Ubuntu / Linux Mint / Zorin OS
 ```bash
-curl -Lo /tmp/ducksdrive_1.1.4-1_all.deb https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.4/ducksdrive_1.1.4-1_all.deb && sudo apt install -y /tmp/ducksdrive_1.1.4-1_all.deb && rm -f /tmp/ducksdrive_1.1.4-1_all.deb
+curl -Lo /tmp/ducksdrive_1.1.5-1_all.deb https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.5/ducksdrive_1.1.5-1_all.deb && sudo apt install -y /tmp/ducksdrive_1.1.5-1_all.deb && rm -f /tmp/ducksdrive_1.1.5-1_all.deb
 ```
 
 ### Flatpak (`io.github.patopatetico2_lab.ducksdrive`)
 ```bash
-curl -Lo /tmp/ducksdrive.flatpak https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.4/ducksdrive.flatpak && flatpak install --user -y /tmp/ducksdrive.flatpak && rm -f /tmp/ducksdrive.flatpak
+curl -Lo /tmp/ducksdrive.flatpak https://github.com/Patopatetico2-lab/ducksdrive/releases/download/v1.1.5/ducksdrive.flatpak && flatpak install --user -y /tmp/ducksdrive.flatpak && rm -f /tmp/ducksdrive.flatpak
 ```
 
 ### Portable AppImage (includes bundled rclone)

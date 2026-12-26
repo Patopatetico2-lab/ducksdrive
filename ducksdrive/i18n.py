@@ -6,6 +6,10 @@ Official Website: https://patopatetico2-lab.github.io/ducksdrive/
 Source Repository: https://github.com/Patopatetico2-lab/ducksdrive
 """
 
+import locale
+import os
+from typing import Dict, Optional
+
 _TRANSLATIONS = {
     "en_US": {
         "Configurar Novo Drive": "Configure New Drive",
@@ -516,6 +520,27 @@ _TRANSLATIONS = {
         "DucksDrive - Abrir na Web": "DucksDrive - Open on Web",
         "Mostrar ações do DucksDrive no menu de contexto do gerenciador de arquivos": "Show DucksDrive actions in the file manager context menu",
         "Link gerado, mas não foi possível copiar automaticamente. Instale 'wl-clipboard' (Wayland) ou 'xclip' (X11):\n%s": "Link generated, but automatic copy failed. Install 'wl-clipboard' (Wayland) or 'xclip' (X11):\n%s",
+        "Ambiente do Sistema": "System Environment",
+        "Todos os componentes recomendados estão instalados.": "All recommended components are installed.",
+        "Componentes opcionais ausentes. Para instalar:": "Optional components missing. To install:",
+        "Componentes ausentes. Para instalar:": "Missing components. To install:",
+        "Reverificar": "Recheck",
+        "Copiado!": "Copied!",
+        "Área de transferência": "Clipboard",
+        "Chaveiro (secret-tool)": "Keyring (secret-tool)",
+        "Notificações": "Notifications",
+        "Copiar Caminho na Nuvem (DucksDrive)": "Copy Cloud Path (DucksDrive)",
+        "DucksDrive - Copiar Caminho na Nuvem": "DucksDrive - Copy Cloud Path",
+        "Caminho na nuvem copiado: %s": "Cloud path copied: %s",
+        "O item selecionado não está dentro de uma pasta montada pelo DucksDrive.\nPastas de nuvem disponíveis:\n%s": "Selected item is not inside a folder mounted by DucksDrive.\nAvailable cloud folders:\n%s",
+        "O cache VFS está próximo do limite (%s). Use Configurações -> Limpar Cache Agora ou aumente o limite.": "VFS cache is near its limit (%s). Use Settings -> Clear Cache Now or increase the limit.",
+        "🔑 Sessão OAuth de '%s' precisa ser reconectada — Configurar": "🔑 OAuth session for '%s' needs reconnection — Configure",
+        "⚠️ Cache local em %d%% do limite (%s) — Abrir Configurações": "⚠️ Local cache at %d%% of limit (%s) — Open Settings",
+        "Uma nova versão do DucksDrive (%s) está disponível (atual: v%s).": "A new version of DucksDrive (%s) is available (current: v%s).",
+        "Novidades desta versão:": "What's new in this release:",
+        "Consulte os detalhes completos na página oficial da release no GitHub.": "See full details on the official GitHub release page.",
+        "Agora Não": "Not Now",
+        "Abrir Página de Download": "Open Download Page",
         "O item selecionado não está dentro de uma pasta montada pelo DucksDrive.": "Selected item is not inside a folder mounted by DucksDrive.",
         "Este provedor não possui painel web cadastrado.": "This provider does not have a registered web dashboard.",
         "Copiar Link Compartilhável (%s)": "Copy Shareable Link (%s)",
@@ -666,6 +691,31 @@ _TRANSLATIONS = {
 }
 
 _current_lang = "pt_BR"
+
+
+def detect_system_language(env: Optional[Dict[str, str]] = None) -> str:
+    """Detects the preferred app language ('pt_BR' or 'en_US') from environment/locale."""
+    src = env if env is not None else os.environ
+    for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        raw = str(src.get(key) or "").strip()
+        if not raw:
+            continue
+        token = raw.split(":")[0].strip()
+        if token.lower() in ("", "c", "c.utf-8", "c.utf8", "posix"):
+            continue
+        return "pt_BR" if token.lower().startswith("pt") else "en_US"
+    try:
+        loc = locale.getlocale()[0]
+        if loc:
+            loc_low = loc.lower()
+            if loc_low.startswith("pt"):
+                return "pt_BR"
+            if loc_low not in ("c", "posix"):
+                return "en_US"
+    except Exception:
+        pass
+    return "pt_BR"
+
 
 def set_language(lang: str) -> None:
     global _current_lang

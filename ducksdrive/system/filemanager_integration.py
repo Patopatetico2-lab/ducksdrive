@@ -359,15 +359,12 @@ def _strip_autostart_flag(exec_cmd: str) -> str:
     return exec_cmd
 
 
-def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, str]]:
-    """
-    Maps a local file or folder inside any configured DucksDrive mount point
-    to `(remote_name, mount_point, relative_remote_path)`, or None if outside mounts.
-    """
+def list_known_mount_points() -> list[tuple[str, str]]:
+    """Returns deduplicated `(remote_name, abs_mount_point)` pairs for configured and default mounts."""
     from ducksdrive.core.rclone_settings import load_config
 
-    target_abs = os.path.abspath(os.path.expanduser(local_path))
     candidates: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     cfg = load_config()
     remotes_cfg = cfg.get("remotes_config")
     custom_remotes: set[str] = set()
@@ -379,7 +376,10 @@ def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, st
             mp_raw = str(r_cfg.get("custom_mount_point") or r_cfg.get("mount_path") or "").strip()
             if clean_rem and mp_raw:
                 custom_remotes.add(clean_rem)
-                candidates.append((clean_rem, os.path.abspath(os.path.expanduser(mp_raw))))
+                pair = (clean_rem, os.path.abspath(os.path.expanduser(mp_raw)))
+                if pair not in seen:
+                    seen.add(pair)
+                    candidates.append(pair)
 
     cloud_base = os.path.abspath(os.path.expanduser("~/CloudDrives"))
     if os.path.isdir(cloud_base):
@@ -387,9 +387,22 @@ def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, st
             with os.scandir(cloud_base) as it:
                 for entry in it:
                     if entry.is_dir() and entry.name not in custom_remotes:
-                        candidates.append((entry.name, os.path.abspath(entry.path)))
+                        pair = (entry.name, os.path.abspath(entry.path))
+                        if pair not in seen:
+                            seen.add(pair)
+                            candidates.append(pair)
         except OSError:
             pass
+    return candidates
+
+
+def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, str]]:
+    """
+    Maps a local file or folder inside any configured DucksDrive mount point
+    to `(remote_name, mount_point, relative_remote_path)`, or None if outside mounts.
+    """
+    target_abs = os.path.abspath(os.path.expanduser(local_path))
+    candidates = list_known_mount_points()
 
     best_match: Optional[tuple[str, str, str]] = None
     best_len = -1
@@ -406,12 +419,13 @@ def resolve_mount_for_local_path(local_path: str) -> Optional[tuple[str, str, st
 
 
 def copy_text_to_clipboard_cli(text: str) -> bool:
-    """Copies text to the system clipboard using wl-copy, xclip, or xsel without blocking."""
+    """Copies text to the system clipboard using wl-copy, xclip, or xsel (with Flatpak host fallback)."""
     from ducksdrive.core.rclone_config import get_clean_env
 
     tools: list[list[str]] = []
+    prefer_wayland = bool(os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY"))
     wl = shutil.which("wl-copy")
-    if wl and (os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY")):
+    if wl and prefer_wayland:
         tools.append([wl])
     xclip = shutil.which("xclip")
     if xclip:
@@ -422,6 +436,17 @@ def copy_text_to_clipboard_cli(text: str) -> bool:
     if wl and [wl] not in tools:
         tools.append([wl])
 
+    if os.path.exists("/.flatpak-info") or os.environ.get("FLATPAK_ID"):
+        fp_spawn = shutil.which("flatpak-spawn")
+        if fp_spawn:
+            host_wl = [fp_spawn, "--host", "wl-copy"]
+            if prefer_wayland:
+                tools.append(host_wl)
+            tools.append([fp_spawn, "--host", "xclip", "-selection", "clipboard"])
+            tools.append([fp_spawn, "--host", "xsel", "--clipboard", "--input"])
+            if host_wl not in tools:
+                tools.append(host_wl)
+
     env = get_clean_env(include_keyring=False)
     for cmd in tools:
         try:
@@ -431,6 +456,75 @@ def copy_text_to_clipboard_cli(text: str) -> bool:
         except Exception:
             continue
     return False
+
+
+def collect_environment_diagnostics() -> tuple[list[tuple[str, bool, str]], str]:
+    """
+    Inspects system CLI dependencies and returns `(items, install_cmd)`.
+    Each item is `(label, is_present, detail)`.
+    """
+    from ducksdrive.core.rclone_config import get_rclone_path
+    from ducksdrive.i18n import tr
+
+    missing_keys: list[str] = []
+    items: list[tuple[str, bool, str]] = []
+
+    rclone_bin = get_rclone_path()
+    has_rclone = bool(rclone_bin and (os.path.isfile(rclone_bin) or shutil.which(rclone_bin) is not None))
+    items.append(("rclone", has_rclone, os.path.basename(rclone_bin) if has_rclone else "rclone"))
+    if not has_rclone:
+        missing_keys.append("rclone")
+
+    fuse_bin = shutil.which("fusermount3") or shutil.which("fusermount")
+    has_fuse = fuse_bin is not None
+    items.append(("FUSE3 (fusermount3)", has_fuse, os.path.basename(fuse_bin) if fuse_bin else "fuse3"))
+    if not has_fuse:
+        missing_keys.append("fuse3")
+
+    is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+    if is_wayland:
+        clip_bin = shutil.which("wl-copy")
+        has_clip = clip_bin is not None
+        items.append((tr("Área de transferência"), has_clip, "wl-copy"))
+        if not has_clip:
+            missing_keys.append("wl-clipboard")
+    else:
+        clip_bin = shutil.which("xclip") or shutil.which("xsel") or shutil.which("wl-copy")
+        has_clip = clip_bin is not None
+        items.append((tr("Área de transferência"), has_clip, os.path.basename(clip_bin) if clip_bin else "xclip"))
+        if not has_clip:
+            missing_keys.append("xclip")
+
+    secret_bin = shutil.which("secret-tool")
+    has_secret = secret_bin is not None
+    items.append((tr("Chaveiro (secret-tool)"), has_secret, "secret-tool"))
+    if not has_secret:
+        missing_keys.append("libsecret")
+
+    notify_bin = shutil.which("notify-send") or shutil.which("gdbus")
+    has_notify = notify_bin is not None
+    items.append((tr("Notificações"), has_notify, os.path.basename(notify_bin) if notify_bin else "notify-send"))
+    if not has_notify:
+        missing_keys.append("libnotify")
+
+    install_cmd = ""
+    if missing_keys and not os.path.exists("/.flatpak-info"):
+        if os.path.exists("/etc/arch-release") or shutil.which("pacman"):
+            pkg_map = {"libsecret": "libsecret", "libnotify": "libnotify"}
+            prefix = "sudo pacman -S"
+        elif os.path.exists("/etc/fedora-release") or os.path.exists("/etc/redhat-release") or shutil.which("dnf"):
+            pkg_map = {"libsecret": "libsecret", "libnotify": "libnotify"}
+            prefix = "sudo dnf install"
+        elif shutil.which("zypper"):
+            pkg_map = {"libsecret": "libsecret-tools", "libnotify": "libnotify-tools"}
+            prefix = "sudo zypper install"
+        else:
+            pkg_map = {"libsecret": "libsecret-tools", "libnotify": "libnotify-bin"}
+            prefix = "sudo apt install"
+        pkgs = [pkg_map.get(k, k) for k in missing_keys]
+        install_cmd = f"{prefix} {' '.join(pkgs)}"
+
+    return items, install_cmd
 
 
 def install_filemanager_context_menus() -> bool:
@@ -447,19 +541,25 @@ def install_filemanager_context_menus() -> bool:
 
     kde_desktop_path = _get_kde_servicemenu_paths()[0]
     copy_label = tr("Copiar Link Compartilhável (DucksDrive)")
+    path_label = tr("Copiar Caminho na Nuvem (DucksDrive)")
     web_label = tr("Abrir na Web (DucksDrive)")
     kde_content = (
         "[Desktop Entry]\n"
         "Type=Service\n"
         "MimeType=all/all;\n"
         "X-KDE-Protocols=file\n"
-        "Actions=DucksDriveCopyLink;DucksDriveOpenWeb;\n"
+        "Actions=DucksDriveCopyLink;DucksDriveCopyPath;DucksDriveOpenWeb;\n"
         "X-KDE-Submenu=DucksDrive\n"
         "\n"
         "[Desktop Action DucksDriveCopyLink]\n"
         f"Name={copy_label}\n"
         f"Icon={icon_path}\n"
         f"Exec={base_exec} --action copy-link %f\n"
+        "\n"
+        "[Desktop Action DucksDriveCopyPath]\n"
+        f"Name={path_label}\n"
+        f"Icon={icon_path}\n"
+        f"Exec={base_exec} --action copy-path %f\n"
         "\n"
         "[Desktop Action DucksDriveOpenWeb]\n"
         f"Name={web_label}\n"
@@ -485,6 +585,7 @@ def install_filemanager_context_menus() -> bool:
     nautilus_base = os.path.dirname(scripts_dir)
     if os.path.isdir(nautilus_base) or shutil.which("nautilus") is not None:
         nautilus_copy_name = tr("DucksDrive - Copiar Link")
+        nautilus_path_name = tr("DucksDrive - Copiar Caminho na Nuvem")
         nautilus_web_name = tr("DucksDrive - Abrir na Web")
         script_defs = [
             (
@@ -494,13 +595,19 @@ def install_filemanager_context_menus() -> bool:
                 f"exec {base_exec} --action copy-link \"$TARGET\"\n",
             ),
             (
+                os.path.join(scripts_dir, nautilus_path_name),
+                f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
+                f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
+                f"exec {base_exec} --action copy-path \"$TARGET\"\n",
+            ),
+            (
                 os.path.join(scripts_dir, nautilus_web_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
                 f"exec {base_exec} --action open-web \"$TARGET\"\n",
             ),
         ]
-        keep_names = {nautilus_copy_name, nautilus_web_name}
+        keep_names = {nautilus_copy_name, nautilus_path_name, nautilus_web_name}
         if os.path.isdir(scripts_dir):
             try:
                 for name in os.listdir(scripts_dir):
@@ -538,6 +645,19 @@ def install_filemanager_context_menus() -> bool:
                     "Active=true\n"
                     f"Name={copy_label}\n"
                     f"Exec={base_exec} --action copy-link \"%F\"\n"
+                    f"Icon-Name={icon_path}\n"
+                    "Selection=s\n"
+                    "Extensions=any;\n"
+                    "Quote=double\n"
+                ),
+            ),
+            (
+                os.path.join(nemo_dir, "ducksdrive-copy-path.nemo_action"),
+                (
+                    "[Nemo Action]\n"
+                    "Active=true\n"
+                    f"Name={path_label}\n"
+                    f"Exec={base_exec} --action copy-path \"%F\"\n"
                     f"Icon-Name={icon_path}\n"
                     "Selection=s\n"
                     "Extensions=any;\n"
@@ -600,7 +720,7 @@ def remove_filemanager_context_menus() -> bool:
             ok = False
 
     nemo_dir = _get_nemo_actions_dir()
-    for fname in ("ducksdrive-copy-link.nemo_action", "ducksdrive-open-web.nemo_action"):
+    for fname in ("ducksdrive-copy-link.nemo_action", "ducksdrive-copy-path.nemo_action", "ducksdrive-open-web.nemo_action"):
         n_path = os.path.join(nemo_dir, fname)
         if os.path.exists(n_path):
             try:
@@ -612,7 +732,7 @@ def remove_filemanager_context_menus() -> bool:
 
 def run_context_action(action: str, target_path: str) -> int:
     """
-    Handles `--action copy-link|open-web <local_path>` invoked by Dolphin/Nautilus context menus.
+    Handles `--action copy-link|copy-path|open-web <local_path>` invoked by Dolphin/Nautilus/Nemo context menus.
     """
     from ducksdrive.core.rclone_config import create_public_link, get_clean_env, get_provider_web_url
     from ducksdrive.i18n import tr
@@ -620,13 +740,37 @@ def run_context_action(action: str, target_path: str) -> int:
 
     resolved = resolve_mount_for_local_path(target_path)
     if resolved is None:
-        notify_warning(
-            "DucksDrive",
-            tr("O item selecionado não está dentro de uma pasta montada pelo DucksDrive."),
-        )
+        known = list_known_mount_points()
+        if known:
+            mounts_txt = "\n".join(f"• {r}: {mp}" for r, mp in known[:4])
+            notify_warning(
+                "DucksDrive",
+                tr("O item selecionado não está dentro de uma pasta montada pelo DucksDrive.\nPastas de nuvem disponíveis:\n%s")
+                % mounts_txt,
+            )
+        else:
+            notify_warning(
+                "DucksDrive",
+                tr("O item selecionado não está dentro de uma pasta montada pelo DucksDrive."),
+            )
         return 1
 
     remote_name, _mp, rel_path = resolved
+    if action == "copy-path":
+        cloud_spec = f"{remote_name}:{rel_path}"
+        if copy_text_to_clipboard_cli(cloud_spec):
+            notify_info("DucksDrive", tr("Caminho na nuvem copiado: %s") % cloud_spec)
+        else:
+            notify_warning(
+                "DucksDrive",
+                tr(
+                    "Link gerado, mas não foi possível copiar automaticamente. "
+                    "Instale 'wl-clipboard' (Wayland) ou 'xclip' (X11):\n%s"
+                )
+                % cloud_spec,
+            )
+        return 0
+
     if action == "copy-link":
         ok, payload = create_public_link(remote_name, rel_path)
         if not ok:
