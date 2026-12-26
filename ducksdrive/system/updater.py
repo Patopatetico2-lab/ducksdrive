@@ -12,7 +12,9 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from typing import Optional, Tuple
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -23,6 +25,7 @@ logger = logging.getLogger(__name__)
 GITHUB_REPO = "Patopatetico2-lab/ducksdrive"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_WEB_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
+RELEASES_ATOM_URL = f"https://github.com/{GITHUB_REPO}/releases.atom"
 
 CACHE_TTL_SECONDS = 86400  # 24 hours between automatic checks to respect GitHub API rate limits
 
@@ -68,13 +71,52 @@ def _write_cache(latest_version: str, release_url: str, release_notes: str) -> N
                     "timestamp": time.time(),
                     "latest_version": latest_version,
                     "release_url": release_url,
-                    "release_notes": release_notes[:4000] if release_notes else "",
+                    "release_notes": release_notes[:8000] if release_notes else "",
                 },
                 f,
                 indent=2,
             )
     except Exception as e:
         logger.debug("Failed to write update cache: %s", e)
+
+
+def _check_via_web_fallback(timeout: float = 6.0) -> Optional[Tuple[str, str, str]]:
+    """
+    Zero-quota fallback using GitHub's /releases/latest redirect and /releases.atom feed
+    when api.github.com returns HTTP 403/429 (unauthenticated rate limit) or 5xx.
+    """
+    ua = f"DucksDrive/{APP_VERSION} (Linux; +https://github.com/{GITHUB_REPO})"
+    req_web = urllib.request.Request(RELEASES_WEB_URL, headers={"User-Agent": ua})
+    with urllib.request.urlopen(req_web, timeout=timeout) as resp:
+        final_url = str(resp.geturl() or "")
+    m = re.search(r"/releases/tag/([^/?#]+)", final_url)
+    if not m:
+        return None
+    raw_tag = m.group(1)
+    tag_name = urllib.parse.unquote(raw_tag).strip()
+    if not tag_name:
+        return None
+
+    notes = ""
+    try:
+        req_atom = urllib.request.Request(RELEASES_ATOM_URL, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req_atom, timeout=timeout) as resp_atom:
+            xml_bytes = resp_atom.read()
+        root = ET.fromstring(xml_bytes)
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        expected_suffix = f"/releases/tag/{raw_tag}"
+        for entry in root.findall("a:entry", ns):
+            link_el = entry.find("a:link", ns)
+            href = link_el.get("href", "") if link_el is not None else ""
+            title = (entry.findtext("a:title", "", ns) or "").strip()
+            entry_id = (entry.findtext("a:id", "", ns) or "").strip()
+            if href.endswith(expected_suffix) or title == tag_name or entry_id.endswith(f"/{tag_name}"):
+                notes = (entry.findtext("a:content", "", ns) or "").strip()
+                break
+    except Exception as atom_exc:
+        logger.debug("Atom release notes fallback failed: %s", atom_exc)
+
+    return tag_name, final_url, notes
 
 
 def check_for_updates(
@@ -126,6 +168,17 @@ def check_for_updates(
                     return is_newer, tag_name, html_url, notes
     except urllib.error.HTTPError as http_err:
         logger.debug("HTTP error checking for updates: %s", http_err)
+        if http_err.code in (403, 429, 500, 502, 503, 504):
+            try:
+                fb = _check_via_web_fallback(timeout=timeout)
+            except Exception as fb_exc:
+                logger.debug("Web/Atom update fallback failed: %s", fb_exc)
+                fb = None
+            if fb is not None:
+                tag_name, html_url, notes = fb
+                _write_cache(tag_name, html_url, notes)
+                is_newer = parse_version(tag_name) > parse_version(APP_VERSION)
+                return is_newer, tag_name, html_url, notes
         if raise_on_error:
             raise
     except urllib.error.URLError as url_err:

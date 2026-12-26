@@ -103,6 +103,53 @@ class TestUpdater:
         assert len(failed_msgs) == 1
         assert len(finished_calls) == 0
 
+    def test_updater_falls_back_to_web_redirect_on_github_api_403(self, tmp_path, monkeypatch):
+        import urllib.error
+        from ducksdrive.system import updater
+
+        cache_file = tmp_path / "update_cache.json"
+        monkeypatch.setattr(updater, "_get_cache_file", lambda: str(cache_file))
+
+        atom_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<feed xmlns="http://www.w3.org/2005/Atom">'
+            b'<entry>'
+            b'<id>tag:github.com,2008:Repository/1/v9.9.9</id>'
+            b'<link rel="alternate" type="text/html" href="https://github.com/Patopatetico2-lab/ducksdrive/releases/tag/v9.9.9"/>'
+            b'<title>v9.9.9</title>'
+            b'<content type="html">&lt;h2&gt;Novidades&lt;/h2&gt;</content>'
+            b'</entry>'
+            b'</feed>'
+        )
+
+        redirect_resp = MagicMock()
+        redirect_resp.__enter__.return_value = redirect_resp
+        redirect_resp.geturl.return_value = "https://github.com/Patopatetico2-lab/ducksdrive/releases/tag/v9.9.9"
+
+        atom_resp = MagicMock()
+        atom_resp.__enter__.return_value = atom_resp
+        atom_resp.read.return_value = atom_xml
+
+        def _fake_urlopen(req, timeout=6.0):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "api.github.com" in url:
+                raise urllib.error.HTTPError(url, 403, "rate limit exceeded", hdrs=None, fp=None)  # type: ignore[arg-type]
+            if url.endswith("/releases/latest"):
+                return redirect_resp
+            if url.endswith("/releases.atom"):
+                return atom_resp
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            res = updater.check_for_updates(force=True, raise_on_error=True)
+
+        assert res == (
+            True,
+            "v9.9.9",
+            "https://github.com/Patopatetico2-lab/ducksdrive/releases/tag/v9.9.9",
+            "<h2>Novidades</h2>",
+        )
+
 
 # ============================================================================
 # 2. Notifications Tests

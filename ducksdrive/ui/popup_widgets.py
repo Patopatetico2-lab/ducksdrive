@@ -337,7 +337,10 @@ def show_release_notes_dialog(
     browser.setMinimumHeight(190)
     notes_clean = (release_notes or "").strip()
     if notes_clean:
-        browser.setMarkdown(notes_clean)
+        if notes_clean.startswith("<"):
+            browser.setHtml(notes_clean)
+        else:
+            browser.setMarkdown(notes_clean)
     else:
         browser.setPlainText(tr("Consulte os detalhes completos na página oficial da release no GitHub."))
     layout.addWidget(browser, 1)
