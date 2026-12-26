@@ -134,7 +134,7 @@ if command -v desktop-file-validate &> /dev/null; then
     desktop-file-validate "AppDir/${DESKTOP_ID}"
 fi
 if command -v appstreamcli &> /dev/null; then
-    appstreamcli validate-tree AppDir
+    appstreamcli validate-tree --no-net AppDir
 fi
 
 # Create AppRun
@@ -154,6 +154,6 @@ chmod +x appimagetool-x86_64.AppImage
 
 # Build AppImage
 echo "Building AppImage..."
-ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir DucksDrive-x86_64.AppImage
+AS_VALIDATE_NONET=1 ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run --no-appstream AppDir DucksDrive-x86_64.AppImage
 
 echo "=== Done! AppImage created as DucksDrive-x86_64.AppImage ==="

@@ -619,6 +619,15 @@ class TestContextMenusAndKeyringEncryption:
             assert "wl-clipboard" in cmd
             assert "libsecret" in cmd
 
+            with patch(
+                "ducksdrive.core.rclone_config.get_rclone_path",
+                side_effect=FileNotFoundError("no rclone"),
+            ):
+                items_missing, cmd_missing = filemanager_integration.collect_environment_diagnostics()
+            assert items_missing[0][0] == "rclone"
+            assert items_missing[0][1] is False
+            assert "rclone" in cmd_missing
+
         # Switching app language to en_US must retranslate KDE, Nemo, and Nautilus entries (and clean old script names)
         from ducksdrive.i18n import set_language
 

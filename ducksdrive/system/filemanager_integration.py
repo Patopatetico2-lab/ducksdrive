@@ -469,7 +469,10 @@ def collect_environment_diagnostics() -> tuple[list[tuple[str, bool, str]], str]
     missing_keys: list[str] = []
     items: list[tuple[str, bool, str]] = []
 
-    rclone_bin = get_rclone_path()
+    try:
+        rclone_bin = get_rclone_path()
+    except FileNotFoundError:
+        rclone_bin = ""
     has_rclone = bool(rclone_bin and (os.path.isfile(rclone_bin) or shutil.which(rclone_bin) is not None))
     items.append(("rclone", has_rclone, os.path.basename(rclone_bin) if has_rclone else "rclone"))
     if not has_rclone:
