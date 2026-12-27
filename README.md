@@ -22,7 +22,10 @@
 
 Interface gráfica em Python (PySide6/Qt6) para montar e gerenciar nuvens e unidades de rede pelo `rclone` e `FUSE3` no Linux. A experiência do cliente do Google Drive do Windows e do RaiDrive no Linux: ícone na bandeja do sistema, painel flutuante com telemetria em tempo real, controle de cache VFS e a nuvem integrada diretamente como uma pasta nativa no seu gerenciador de arquivos favorito.
 
-> **In English:** DucksDrive is a free, open-source Python (PySide6/Qt6) Rclone GUI & FUSE3 cloud drive client for Linux (Google Drive, OneDrive, Dropbox, Proton Drive, S3, Nextcloud/WebDAV, SMB, and `rclone crypt`), featuring a live tray telemetry panel and automatic Dolphin, Nautilus, Thunar, and Nemo shortcuts. See the [English website](https://patopatetico2-lab.github.io/ducksdrive/en/) or [English summary](#english-summary) below.
+> **In English — Free, Open-Source Qt6 Rclone GUI & FUSE3 Cloud Drive Mounter for Linux:**  
+> DucksDrive mounts Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, S3/R2/Wasabi/MinIO, Nextcloud/WebDAV, SMB/NAS, Mega, SFTP, and `rclone crypt` vaults on demand via `FUSE3` (Python 3.10+, PySide6/Qt6, bundled `rclone v1.76.1` in AppImage/Flatpak) — an MIT-licensed alternative to Insync, RaiDrive, and Rclone Browser.  
+> Works on Wayland & X11 (KDE Plasma, GNOME Window Mode without extensions, XFCE, Cinnamon) with Multi-Mount via Unix sockets, a live `QPainter` tray panel, asymmetric bandwidth caps, custom Google Drive OAuth Client ID (April 2027-ready), and Dolphin/Nautilus/Nemo shortcuts.  
+> [English Website](https://patopatetico2-lab.github.io/ducksdrive/en/) · [Insync & Rclone Browser Comparison](https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/) · [English Summary below](#english-summary)
 
 Compatível com KDE Plasma, GNOME, XFCE, Cinnamon e outros ambientes de desktop Linux.
 

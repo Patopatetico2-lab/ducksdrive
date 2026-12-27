@@ -38,10 +38,14 @@ DucksDrive is a free, MIT-licensed desktop client and graphical user interface (
 
 ## Comparison vs Alternatives on Linux
 
+Full side-by-side comparison guides (DucksDrive, Insync, Rclone Browser, plain Rclone CLI, GNOME Online Accounts / KIO GDrive, and `google-drive-ocamlfuse`):
+- English: https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/
+- Português (BR): https://patopatetico2-lab.github.io/ducksdrive/alternativa-insync-linux/
+
 | Feature | DucksDrive | Insync | RaiDrive | Rclone Browser |
 |---|---|---|---|---|
-| License / Price | Free (MIT Open Source) | Paid / Proprietary | Freemium / Proprietary (no native Linux GUI) | Free (Open Source / legacy) |
-| Mount Mode | On-demand FUSE3 VFS (`~/CloudDrives`) | Local folder sync | On-demand virtual drive (Windows) | Basic mount dialog |
+| License / Price | Free (MIT Open Source) | Paid / Proprietary ($49.99 one-time/account, optional $19.99/yr Care) | Freemium / Proprietary (no native Linux GUI) | Free (MIT, upstream stalled at v1.8.0 Feb 2020) |
+| Mount Mode | On-demand FUSE3 VFS (`~/CloudDrives`) | Local folder sync by default | On-demand virtual drive (Windows) | Basic mount dialog |
 | System Tray Popup & Speed Graph | Yes (Qt6 + `QPainter`) | Yes | Yes | No (separate window) |
 | File Manager Bookmarks & Share Menu | Dolphin, Nautilus, Thunar, Nemo | Extensions | Windows Explorer | No |
 | Multi-Cloud & `rclone crypt` Wizard | Built-in GUI wizard | Google Drive / OneDrive / Dropbox | Paid tiers for extra clouds | Manual CLI setup |
