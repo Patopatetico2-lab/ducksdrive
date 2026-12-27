@@ -111,9 +111,10 @@
         "description": "DucksDrive is a free, open-source Python (PySide6/Qt6) desktop client and Rclone GUI for mounting Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, Mega, Box, pCloud, SMB/Samba, Amazon S3, Cloudflare R2, Nextcloud/WebDAV, and encrypted vaults (rclone crypt) as native folders on Linux via FUSE3.",
         "screenshot": [
           "https://patopatetico2-lab.github.io/ducksdrive/assets/demo.gif",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/settings-dialog.png"
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-clouds.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-settings.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-turbo.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png"
         ],
         "featureList": [
           "Simultaneous Multi-Mount for Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, SMB/Samba, S3/R2/Wasabi/MinIO, Nextcloud/WebDAV, Mega, Box, pCloud, FTP/SFTP, and rclone crypt in ~/CloudDrives or a specific bucket/subpath",
@@ -256,27 +257,28 @@
             </div>
 
             <div class="preview-panel" id="tab-clouds">
-              <div class="preview-pair">
-                <img
-                  class="preview-img"
-                  src="../assets/new-remote-oauth.png"
-                  alt="OAuth cloud setup wizard in DucksDrive"
-                  loading="lazy"
-                />
-                <img
-                  class="preview-img"
-                  src="../assets/new-remote-s3.png"
-                  alt="Setup dialog for Amazon S3, Cloudflare R2, MinIO, WebDAV, and SFTP in DucksDrive"
-                  loading="lazy"
-                />
-              </div>
+              <img
+                class="preview-img"
+                src="../assets/demo-clouds.gif"
+                alt="Animated DucksDrive cloud setup wizard cycling through Google Drive, Cloudflare R2, Proton Drive, SMB/NAS, and rclone crypt vaults"
+                loading="lazy"
+              />
             </div>
 
             <div class="preview-panel" id="tab-settings">
               <img
                 class="preview-img"
-                src="../assets/settings-dialog.png"
-                alt="Settings dialog showing bandwidth limits, VFS cache controls, and language"
+                src="../assets/demo-settings.gif"
+                alt="Animated DucksDrive settings dialog switching between light and dark themes, performance/VFS cache, and security/diagnostics"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="preview-panel" id="tab-turbo">
+              <img
+                class="preview-img"
+                src="../assets/demo-turbo.gif"
+                alt="DucksDrive parallel Turbo Transfer dialog uploading files across multiple streams"
                 loading="lazy"
               />
             </div>
@@ -287,6 +289,7 @@
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-tray" data-caption="Cloud quota meter, 1-click pause/resume, active remote switcher, and rolling speed chart rendered with QPainter.">Tray panel</button>
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-clouds" data-caption="Guided setup for OAuth clouds, S3/R2/Wasabi/MinIO presets, Proton Drive, SMB/NAS, WebDAV, Mega, and rclone crypt vaults.">Add cloud</button>
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-settings" data-caption="Tabbed preferences for language/theme, performance profiles, asymmetric bandwidth caps, SSD VFS cache, and rclone.conf encryption.">Settings</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-turbo" data-caption="Parallel batch upload and download via rclone copy with multiple concurrent streams and folder drag-and-drop.">Turbo Transfer</button>
           </div>
           <p class="preview-caption" id="previewCaption">
             Click the tray icon to watch active transfers, open the mounted folder in Dolphin/Nautilus, or pause everything immediately.

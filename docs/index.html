@@ -114,9 +114,10 @@
         "description": "DucksDrive é um cliente desktop gratuito e open-source em Python (PySide6/Qt6) para montar e gerenciar Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, Mega, Box, pCloud, SMB/Samba, Amazon S3, Cloudflare R2, Nextcloud/WebDAV e cofres criptografados (rclone crypt) como pastas locais no Linux via Rclone e FUSE3.",
         "screenshot": [
           "https://patopatetico2-lab.github.io/ducksdrive/assets/demo.gif",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png",
-          "https://patopatetico2-lab.github.io/ducksdrive/assets/settings-dialog.png"
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-clouds.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-settings.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/demo-turbo.gif",
+          "https://patopatetico2-lab.github.io/ducksdrive/assets/status-popup-active.png"
         ],
         "featureList": [
           "Montagem simultânea (Multi-Mount) de Google Drive, OneDrive, Dropbox, Proton Drive, Backblaze B2, SMB/Samba, S3/R2/Wasabi/MinIO, Nextcloud/WebDAV, Mega, Box, pCloud, FTP/SFTP e rclone crypt em ~/CloudDrives ou pasta/bucket remoto específico",
@@ -259,27 +260,28 @@
             </div>
 
             <div class="preview-panel" id="tab-clouds">
-              <div class="preview-pair">
-                <img
-                  class="preview-img"
-                  src="assets/new-remote-oauth.png"
-                  alt="Assistente de nova nuvem OAuth no DucksDrive"
-                  loading="lazy"
-                />
-                <img
-                  class="preview-img"
-                  src="assets/new-remote-s3.png"
-                  alt="Assistente para Amazon S3, Cloudflare R2, MinIO, WebDAV e SFTP no DucksDrive"
-                  loading="lazy"
-                />
-              </div>
+              <img
+                class="preview-img"
+                src="assets/demo-clouds.gif"
+                alt="Assistente animado de nova nuvem no DucksDrive percorrendo Google Drive, Cloudflare R2, Proton Drive, SMB/NAS e cofre rclone crypt"
+                loading="lazy"
+              />
             </div>
 
             <div class="preview-panel" id="tab-settings">
               <img
                 class="preview-img"
-                src="assets/settings-dialog.png"
-                alt="Janela de configurações com limite de banda, cache VFS e idioma"
+                src="assets/demo-settings.gif"
+                alt="Janela de configurações animada do DucksDrive alternando entre tema claro e escuro, desempenho/cache VFS e segurança/diagnóstico"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="preview-panel" id="tab-turbo">
+              <img
+                class="preview-img"
+                src="assets/demo-turbo.gif"
+                alt="Diálogo de Transferência Turbo paralela do DucksDrive enviando arquivos em múltiplos streams"
                 loading="lazy"
               />
             </div>
@@ -290,6 +292,7 @@
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-tray" data-caption="Quota da nuvem, pausa em 1 clique, seletor entre nuvens montadas e gráfico de velocidade desenhado via QPainter.">Painel e gráfico</button>
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-clouds" data-caption="Assistente guiado para OAuth, presets S3/R2/Wasabi/MinIO, Proton Drive, SMB/NAS, WebDAV, Mega e cofres rclone crypt.">Adicionar nuvem</button>
             <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-settings" data-caption="Abas para idioma/tema, perfis de desempenho, limite de banda assimétrico, cache SSD VFS e criptografia do rclone.conf.">Configurações</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview="tab-turbo" data-caption="Envio e download paralelo em lote via rclone copy com múltiplos streams simultâneos e arrastar e soltar pastas.">Transferência Turbo</button>
           </div>
           <p class="preview-caption" id="previewCaption">
             Clique no ícone da bandeja para ver envios ao vivo, abrir a pasta no Dolphin/Nautilus ou pausar tudo na hora.
