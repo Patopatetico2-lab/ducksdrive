@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Como criar Client ID próprio do Google Drive para rclone (Guia 2027) — DucksDrive</title>
+  <meta name="description" content="Passo a passo atualizado para criar seu próprio Client ID e Client Secret do Google Drive API no Google Cloud antes das mudanças de abril de 2027 no rclone e no DucksDrive — evitando expiração semanal de 7 dias." />
+  <meta name="keywords" content="google drive client id rclone 2027, como criar client id google drive rclone, rclone issue 9580, google drive api standard scaled 2027, token expira 7 dias google oauth, ducksdrive google drive client id, rclone authorize drive linux" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('ducksdrive-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (_) {}
+  </script>
+
+  <!-- Canonical & Multilingual Alternates -->
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/" />
+  <link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/" />
+  <link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+  <link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+  <link rel="help" type="text/plain" title="LLMs Documentation" href="https://patopatetico2-lab.github.io/ducksdrive/llms.txt" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://patopatetico2-lab.github.io/ducksdrive/sitemap.xml" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Favicons -->
+  <link rel="icon" type="image/png" sizes="96x96" href="../assets/favicon-96.png" />
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="DucksDrive" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/" />
+  <meta property="og:title" content="Como criar Client ID próprio do Google Drive para rclone (Guia 2027)" />
+  <meta property="og:description" content="Tutorial direto para configurar seu próprio OAuth Client ID e Client Secret no Google Cloud para rclone e DucksDrive antes de 1º de abril de 2027." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Como criar Client ID próprio do Google Drive para rclone (Guia 2027)" />
+  <meta name="twitter:description" content="Passo a passo para evitar rate limiting em abril/2027 e expiração semanal de token no rclone e no DucksDrive." />
+  <meta name="twitter:image" content="https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png" />
+
+  <!-- Structured Data (Schema.org JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "@id": "https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/#article",
+        "headline": "Como criar Client ID próprio do Google Drive para rclone (Guia 2027)",
+        "description": "Guia passo a passo para criar credenciais OAuth (Client ID e Client Secret) no Google Cloud para uso pessoal com rclone e DucksDrive antes dos novos limites da Google Drive API em 1º de abril de 2027.",
+        "image": "https://patopatetico2-lab.github.io/ducksdrive/assets/new-remote-oauth.png",
+        "inLanguage": "pt-BR",
+        "datePublished": "2026-12-28",
+        "dateModified": "2026-12-28",
+        "mainEntityOfPage": "https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/",
+        "author": {
+          "@type": "Person",
+          "name": "Arthur (Patopatetico2-lab)",
+          "url": "https://github.com/Patopatetico2-lab"
+        }
+      },
+      {
+        "@type": "HowTo",
+        "name": "Como criar seu próprio Google Drive Client ID para rclone e DucksDrive",
+        "description": "Configure credenciais OAuth próprias no Google Cloud (modo Standard gratuito) em cerca de 5 minutos.",
+        "totalTime": "PT5M",
+        "step": [
+          { "@type": "HowToStep", "position": 1, "name": "Criar projeto no Google Cloud", "text": "Acesse console.cloud.google.com, crie um novo projeto (sem precisar vincular cartão de crédito para o nível Standard gratuito)." },
+          { "@type": "HowToStep", "position": 2, "name": "Ativar a Google Drive API", "text": "Em APIs e serviços -> Biblioteca, busque por Google Drive API e clique em Ativar." },
+          { "@type": "HowToStep", "position": 3, "name": "Configurar a tela de consentimento OAuth", "text": "Selecione Público-alvo Externo (ou Interno no Workspace), preencha nome do app e e-mails de suporte/contato, e adicione seu e-mail em Usuários de teste caso mantenha em Testing." },
+          { "@type": "HowToStep", "position": 4, "name": "Publicar In production (opcional, recomendado)", "text": "Em modo Testing os tokens expiram a cada 7 dias. Mudar para In production evita reautenticação semanal (exige URL de homepage e política de privacidade em Branding)." },
+          { "@type": "HowToStep", "position": 5, "name": "Criar credencial OAuth Desktop app", "text": "Em Credenciais/Clientes -> Criar ID do cliente OAuth, escolha App para computador (Desktop app) — mesmo em servidores sem interface — e copie Client ID e Client Secret." },
+          { "@type": "HowToStep", "position": 6, "name": "Configurar no rclone ou DucksDrive", "text": "Cole Client ID e Client Secret em rclone config ou diretamente no assistente / Configurações da Nuvem do DucksDrive (v1.1.5) e refaça o login OAuth." }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Preciso cadastrar cartão de crédito no Google Cloud para usar meu próprio Client ID?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. O nível Standard da Google Drive API é o padrão gratuito e não exige conta de faturamento nem cartão de crédito. Ele aplica cotas padrão gratuitas por projeto — acima delas o Google apenas limita/rejeita requisições (403/429), sem gerar cobrança."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Por que meu token do Google Drive expira a cada 7 dias?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Porque a tela de consentimento OAuth do seu projeto no Google Cloud ainda está em modo Testing. Publicar o app como In production elimina a expiração semanal do refresh token."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "O rclone vai parar de funcionar com o Google Drive em 1º de abril de 2027?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "O OAuth continua funcionando. O que entra em vigor em 1º de abril de 2027 é a separação entre os níveis Standard (gratuito com limite rígido) e Scaled (pago acima da franquia diária), fazendo com que o client_id compartilhado do rclone sofra forte rate limiting. Usar um Client ID próprio mantém o uso pessoal dentro da sua própria cota gratuita Standard."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "OneDrive, Dropbox, Proton Drive, Box e pCloud são afetados pela mudança do Google?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. Essa mudança vale apenas para APIs do Google Workspace (como Google Drive). Para OneDrive for Business/SharePoint existe uma atualização separada de tempauth em abril de 2027, já coberta pelo rclone v1.76.1."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../" class="brand">
+        <img src="../assets/icon.svg" alt="Logo DucksDrive" width="30" height="30" />
+        <span class="brand-name">Ducks<span>Drive</span></span>
+      </a>
+
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="../#features" class="hide-mobile">Recursos</a>
+        <a href="../alternativa-insync-linux/" class="hide-mobile">Comparativo</a>
+        <a href="../#install" class="hide-mobile">Instalar</a>
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener">GitHub</a>
+        <div class="nav-controls">
+          <a href="../en/google-drive-client-id-rclone-2027/" class="nav-pill" hreflang="en" aria-label="Switch to English version">EN</a>
+          <button class="nav-pill theme-btn" id="themeToggle" type="button" aria-label="Alternar tema claro/escuro" title="Alternar tema">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="article-hero">
+      <div class="container">
+        <p class="breadcrumb"><a href="../">DucksDrive</a> / Guia Google Drive Client ID 2027</p>
+        <p class="hero-meta">Atualizado em dez 2026 &middot; Vale para rclone CLI e DucksDrive</p>
+        <h1>Como criar seu próprio Client ID do Google Drive para rclone (Guia 2027)</h1>
+        <p class="hero-lead">
+          Em <strong>1º de abril de 2027</strong>, o Google passa a aplicar os níveis <em>Standard</em> (gratuito, com limite rígido) e <em>Scaled</em> (pago) na Google Drive API. Como o <code>client_id</code> embutido do rclone é compartilhado por milhares de usuários, criar suas próprias credenciais gratuitas evita lentidão e erros <code>403</code>/<code>429</code>.
+        </p>
+        <p class="article-disclosure">
+          <strong>Fontes oficiais:</strong> <a href="https://developers.google.com/workspace/drive/api/guides/quotas" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: underline;">cotas da Google Drive API</a> e <a href="https://github.com/rclone/rclone/issues/9580" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: underline;">issue #9580 do rclone</a>. Este guia funciona tanto no <code>rclone</code> puro quanto na interface gráfica do DucksDrive (<code>v1.1.5</code>).
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2 class="section-heading">Passo a passo (cerca de 5 minutos, sem cartão)</h2>
+        <p class="section-sub">O nível <strong>Standard</strong> é o padrão gratuito do Google Cloud e nunca gera cobrança automática: se ultrapassar o limite, o Google apenas aplica <em>rate limit</em>.</p>
+
+        <div class="alt-grid">
+          <article class="alt-card">
+            <div class="alt-card-head">
+              <h3>1. Crie um projeto no Google Cloud</h3>
+              <span class="alt-tag">console.cloud.google.com</span>
+            </div>
+            <p>Entre no <a href="https://console.cloud.google.com/" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: underline;">Google Cloud Console</a>, clique no seletor de projetos no topo e crie um projeto novo (ex.: <code>rclone-pessoal</code>). Não é necessário vincular conta de faturamento.</p>
+          </article>
+
+          <article class="alt-card">
+            <div class="alt-card-head">
+              <h3>2. Ative a Google Drive API</h3>
+              <span class="alt-tag">APIs e serviços &rarr; Biblioteca</span>
+            </div>
+            <p>Com o projeto novo selecionado, abra <strong>APIs e serviços &rarr; Biblioteca</strong>, pesquise por <strong>Google Drive API</strong> e clique em <strong>Ativar</strong>.</p>
+          </article>
+
+          <article class="alt-card">
+            <div class="alt-card-head">
+              <h3>3. Configure a tela de consentimento OAuth</h3>
+              <span class="alt-tag">Externo (ou Interno no Workspace)</span>
+            </div>
+            <p>No menu <strong>Google Auth Platform / Tela de permissão OAuth</strong>, escolha <strong>Externo</strong> (contas pessoais <code>@gmail.com</code>) ou <strong>Interno</strong> (Google Workspace), informe um nome para o app e seu e-mail de suporte/contato. Se mantiver em <em>Testing</em>, adicione seu próprio e-mail em <strong>Usuários de teste</strong>.</p>
+          </article>
+
+          <article class="alt-card">
+            <div class="alt-card-head">
+              <h3>4. Publique <em>In production</em> (evita expirar em 7 dias)</h3>
+              <span class="alt-tag">Opcional, mas muito recomendado</span>
+            </div>
+            <p>Apps em modo <em>Testing</em> expiram o token de atualização a cada <strong>7 dias</strong>. Ao clicar em <strong>Publicar app</strong> (<em>In production</em>), o Google pede URLs de homepage e política de privacidade na aba <em>Branding</em> (uma página simples no GitHub Pages resolve). No login, clique em <em>Avançado &rarr; Acessar (não seguro)</em> uma única vez — é o seu próprio app.</p>
+          </article>
+
+          <article class="alt-card">
+            <div class="alt-card-head">
+              <h3>5. Crie a credencial <em>Desktop app</em></h3>
+              <span class="alt-tag">Mesmo se for usar em servidor</span>
+            </div>
+            <p>Em <strong>Credenciais / Clientes &rarr; Criar ID do cliente OAuth</strong>, selecione tipo <strong>App para computador</strong> (<em>Desktop app</em>) e dê um nome. Copie o <strong>Client ID</strong> e o <strong>Client Secret</strong> exibidos.</p>
+          </article>
+
+          <article class="alt-card alt-card-accent">
+            <div class="alt-card-head">
+              <h3>6. Cole no DucksDrive ou no rclone CLI</h3>
+              <span class="alt-tag">Fácil pela GUI ou terminal</span>
+            </div>
+            <p><strong>No DucksDrive (<code>v1.1.5</code>):</strong> ao criar a nuvem (ou em <em>Configurações da Nuvem</em>), escolha <em>OAuth pelo navegador</em> e cole seu <code>Client ID</code> e <code>Client Secret</code> — o app reautoriza o token automaticamente. Você também pode usar <em>Token OAuth manual</em> ou <em>Conta de Serviço JSON</em>.</p>
+          </article>
+        </div>
+
+        <div class="install-box" style="margin-top: 32px;">
+          <div class="install-bar">
+            <div class="install-tabs" role="tablist">
+              <button class="install-tab active" type="button" role="tab" aria-selected="true" data-install="cli-rclone">Via rclone CLI</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="cli-headless">Servidor sem navegador</button>
+            </div>
+            <button class="copy-btn" id="copyInstallBtn" type="button" data-copy-label="Copiar" data-copied-label="Copiado">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copiar</span>
+            </button>
+          </div>
+          <div class="install-panel active" id="cli-rclone">
+<pre class="install-cmd" data-raw="rclone config"><span class="p">$ </span>rclone config
+<span class="c"># Escolha "e" para editar seu remoto Google Drive (ou "n" para criar).</span>
+<span class="c"># Preencha client_id e client_secret com os valores do Google Cloud.</span>
+<span class="c"># Aceite reautenticar no navegador para gerar o token novo.</span></pre>
+          </div>
+          <div class="install-panel" id="cli-headless">
+<pre class="install-cmd" data-raw='rclone authorize "drive"'><span class="p">$ </span>rclone authorize "drive"
+<span class="c"># Rode em uma máquina com navegador usando o mesmo client_id/client_secret</span>
+<span class="c"># e cole o JSON do token no servidor ou no modo "Token OAuth manual" do DucksDrive.</span></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-band" id="faq">
+      <div class="container faq-layout">
+        <div>
+          <h2 class="section-heading">Perguntas frequentes</h2>
+          <p class="section-sub">Resumo rápido sobre cotas, expiração semanal e outras nuvens.</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Preciso cadastrar cartão de crédito no Google Cloud?</summary>
+            <p>Não. O nível <strong>Standard</strong> é o padrão gratuito e não exige conta de faturamento. Ao atingir o limite, o Google apenas limita/rejeita chamadas (<code>403</code>/<code>429</code>), sem cobrar nada.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Por que meu token expira a cada 7 dias?</summary>
+            <p>Porque o app OAuth ainda está em modo <em>Testing</em>. Publicar como <em>In production</em> remove a expiração semanal do refresh token.</p>
+          </details>
+          <details class="faq-item">
+            <summary>O rclone vai parar de suportar Google Drive em abril de 2027?</summary>
+            <p>Não. O OAuth continua existindo; o problema é o <code>client_id</code> compartilhado do rclone sofrer forte <em>rate limiting</em> com as novas cotas. Com um Client ID próprio você usa sua própria cota gratuita <em>Standard</em>.</p>
+          </details>
+          <details class="faq-item">
+            <summary>OneDrive, Dropbox, Proton Drive, Box e pCloud são afetados?</summary>
+            <p>Não pela política do Google. Para OneDrive for Business/SharePoint há uma mudança separada de <em>tempauth</em> em abril de 2027, já coberta pelo <code>rclone v1.76.1</code> (embutido no AppImage/Flatpak do DucksDrive <code>v1.1.5</code>).</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="article-cta">
+          <div>
+            <h2>Quer gerenciar o Google Drive com Client ID próprio sem terminal?</h2>
+            <p>O DucksDrive (<code>v1.1.5</code>, MIT, Python/PySide6 Qt6) embute o <code>rclone v1.76.1</code> no AppImage e Flatpak e tem 3 modos de login na interface gráfica.</p>
+          </div>
+          <div class="hero-actions" style="margin-bottom: 0;">
+            <a href="../#install" class="btn btn-primary">Instalar DucksDrive</a>
+            <a href="../alternativa-insync-linux/" class="btn btn-outline">Ver comparativo</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>DucksDrive</strong> &middot; Software livre (MIT) feito por <a href="https://github.com/Patopatetico2-lab" target="_blank" rel="noopener">Arthur (Patopatetico2-lab)</a>
+      </div>
+      <div class="footer-links">
+        <a href="../">Início</a>
+        <a href="../alternativa-insync-linux/">Alternativas ao Insync</a>
+        <a href="https://github.com/Patopatetico2-lab/ducksdrive" target="_blank" rel="noopener">GitHub</a>
+        <a href="../en/google-drive-client-id-rclone-2027/" hreflang="en">English</a>
+        <a href="../llms.txt">llms.txt</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

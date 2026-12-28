@@ -35,6 +35,7 @@ DucksDrive is a free, MIT-licensed desktop client and graphical user interface (
   2. **Manual OAuth token** (`rclone authorize "drive"`, no browser required).
   3. **Service Account JSON** (with validation warning if an OAuth client JSON is picked by mistake).
 - Users creating their own Google Cloud OAuth app should note that **Testing** mode refresh tokens expire every **7 days**; publishing **In production** avoids weekly re-authentication (Google requires homepage and privacy policy URLs under *Branding*). Other OAuth providers (OneDrive, Dropbox, Box, pCloud) are unaffected by this Google policy change, and `rclone v1.76.1` covers OneDrive for Business / SharePoint's April 2027 `tempauth` change.
+- Step-by-step Client ID setup guides: [English](https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/) · [Português (BR)](https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/).
 
 ## Comparison vs Alternatives on Linux
 

@@ -8,6 +8,8 @@
 - [Site Oficial (Português - BR)](https://patopatetico2-lab.github.io/ducksdrive/): Official website in Brazilian Portuguese.
 - [Insync & Rclone Browser Alternatives Comparison (English)](https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/): Honest 6-way comparison of DucksDrive, Insync, Rclone Browser, plain Rclone CLI, GNOME Online Accounts / KIO GDrive, and google-drive-ocamlfuse (pricing, FUSE VFS vs local sync, custom Google Drive Client ID for 2027, Proton/S3/Crypt, maintenance status, and setup).
 - [Comparativo de Alternativas ao Insync e Rclone Browser (PT-BR)](https://patopatetico2-lab.github.io/ducksdrive/alternativa-insync-linux/): Same technical comparison guide in Brazilian Portuguese.
+- [Google Drive OAuth Client ID Guide for rclone (2027, English)](https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/): Step-by-step guide to creating a free personal Google Cloud Client ID ahead of April 1, 2027 Standard/Scaled quotas (including avoiding 7-day Testing token expiry).
+- [Guia Client ID próprio do Google Drive para rclone (2027, PT-BR)](https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/): Same guide in Brazilian Portuguese.
 - [GitHub Repository](https://github.com/Patopatetico2-lab/ducksdrive): Source code, issue tracker, and documentation.
 - [GitHub Releases](https://github.com/Patopatetico2-lab/ducksdrive/releases): Prebuilt `.AppImage`, `.flatpak`, `.deb`, and Arch `.pkg.tar.zst` packages (latest tag: `v1.1.5`).
 - [Full Documentation for LLMs](https://patopatetico2-lab.github.io/ducksdrive/llms-full.txt): Complete reference, provider list, install commands, Google Drive OAuth notes, comparison table, and troubleshooting.

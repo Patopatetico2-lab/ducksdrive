@@ -6,7 +6,7 @@
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/" />
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
@@ -15,7 +15,7 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/" />
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/" />
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
@@ -24,7 +24,7 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/" />
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/alternativa-insync-linux/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/" />
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
@@ -33,19 +33,37 @@
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/alternativa-insync-linux/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/insync-alternative-linux/" />
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/" />
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://patopatetico2-lab.github.io/ducksdrive/llms.txt</loc>
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://patopatetico2-lab.github.io/ducksdrive/llms-full.txt</loc>
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
