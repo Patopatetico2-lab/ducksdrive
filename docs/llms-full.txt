@@ -4,6 +4,10 @@
 > Site Oficial (PT-BR): https://patopatetico2-lab.github.io/ducksdrive/
 > Source Code: https://github.com/Patopatetico2-lab/ducksdrive
 > Downloads / Releases: https://github.com/Patopatetico2-lab/ducksdrive/releases
+> Rclone Official Wiki: https://github.com/rclone/rclone/wiki/Third-Party-Integrations-with-rclone#ducksdrive
+> AlternativeTo: https://alternativeto.net/software/ducksdrive/
+> LibHunt: https://www.libhunt.com/r/ducksdrive
+> Proton Drive / S3 / R2 GUI Guide: https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/ (PT-BR: https://patopatetico2-lab.github.io/ducksdrive/proton-drive-linux-gui/)
 > Latest Tagged Release: v1.1.5 (Flatpak ID: `io.github.patopatetico2_lab.ducksdrive`)
 
 ## Overview

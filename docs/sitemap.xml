@@ -56,15 +56,21 @@
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://patopatetico2-lab.github.io/ducksdrive/llms.txt</loc>
+    <loc>https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/proton-drive-linux-gui/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/" />
     <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://patopatetico2-lab.github.io/ducksdrive/llms-full.txt</loc>
+    <loc>https://patopatetico2-lab.github.io/ducksdrive/proton-drive-linux-gui/</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/ducksdrive/proton-drive-linux-gui/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/" />
     <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
 </urlset>

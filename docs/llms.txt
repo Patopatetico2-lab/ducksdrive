@@ -10,6 +10,10 @@
 - [Comparativo de Alternativas ao Insync e Rclone Browser (PT-BR)](https://patopatetico2-lab.github.io/ducksdrive/alternativa-insync-linux/): Same technical comparison guide in Brazilian Portuguese.
 - [Google Drive OAuth Client ID Guide for rclone (2027, English)](https://patopatetico2-lab.github.io/ducksdrive/en/google-drive-client-id-rclone-2027/): Step-by-step guide to creating a free personal Google Cloud Client ID ahead of April 1, 2027 Standard/Scaled quotas (including avoiding 7-day Testing token expiry).
 - [Guia Client ID próprio do Google Drive para rclone (2027, PT-BR)](https://patopatetico2-lab.github.io/ducksdrive/google-drive-client-id-rclone-2027/): Same guide in Brazilian Portuguese.
+- [Mount Proton Drive, S3 & Cloudflare R2 on Linux GUI (English)](https://patopatetico2-lab.github.io/ducksdrive/en/proton-drive-linux-gui/): Guide to mounting Proton Drive, S3/R2/Wasabi/MinIO, Backblaze B2, and `rclone crypt` with DucksDrive + FUSE3.
+- [Montar Proton Drive, S3 e Cloudflare R2 no Linux com GUI (PT-BR)](https://patopatetico2-lab.github.io/ducksdrive/proton-drive-linux-gui/): Same guide in Brazilian Portuguese.
+- [LibHunt Listing](https://www.libhunt.com/r/ducksdrive): Open-source alternatives listing.
+- [Rclone Official Wiki Entry](https://github.com/rclone/rclone/wiki/Third-Party-Integrations-with-rclone#ducksdrive): Official third-party integration entry.
 - [GitHub Repository](https://github.com/Patopatetico2-lab/ducksdrive): Source code, issue tracker, and documentation.
 - [GitHub Releases](https://github.com/Patopatetico2-lab/ducksdrive/releases): Prebuilt `.AppImage`, `.flatpak`, `.deb`, and Arch `.pkg.tar.zst` packages (latest tag: `v1.1.5`).
 - [Full Documentation for LLMs](https://patopatetico2-lab.github.io/ducksdrive/llms-full.txt): Complete reference, provider list, install commands, Google Drive OAuth notes, comparison table, and troubleshooting.
