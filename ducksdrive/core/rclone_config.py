@@ -224,6 +224,36 @@ def mask_command(cmd: List[str]) -> str:
 
 _REMOTE_NAMES_CACHE: Optional[Tuple[str, int, int, List[str]]] = None
 _REMOTE_TYPES_CACHE: Dict[str, str] = {}
+_REMOTE_TYPES_STAMP: Optional[Tuple[str, int, int]] = None
+_RCLONE_CONF_PATH_CACHE: Optional[Tuple[Optional[str], str]] = None
+_RCLONE_VERSION_CACHE: Optional[Tuple[int, int, int]] = None
+
+
+def _get_conf_stamp(conf_path: str) -> Optional[Tuple[str, int, int]]:
+    try:
+        st = os.stat(conf_path)
+        return (conf_path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _sync_remote_types_cache_stamp(conf_path: str) -> Optional[Tuple[str, int, int]]:
+    """Invalidates `_REMOTE_TYPES_CACHE` whenever `rclone.conf` path, mtime, or size changes."""
+    global _REMOTE_TYPES_STAMP
+    stamp = _get_conf_stamp(conf_path)
+    if stamp != _REMOTE_TYPES_STAMP:
+        _REMOTE_TYPES_CACHE.clear()
+        _REMOTE_TYPES_STAMP = stamp
+    return stamp
+
+
+def invalidate_rclone_caches() -> None:
+    """Clears in-memory rclone config/version caches (call after settings or remote mutations)."""
+    global _REMOTE_NAMES_CACHE, _REMOTE_TYPES_STAMP, _RCLONE_CONF_PATH_CACHE
+    _REMOTE_NAMES_CACHE = None
+    _REMOTE_TYPES_STAMP = None
+    _REMOTE_TYPES_CACHE.clear()
+    _RCLONE_CONF_PATH_CACHE = None
 
 
 def _get_default_rclone_conf_path() -> str:
@@ -261,18 +291,22 @@ def get_clean_env(include_keyring: bool = True) -> Dict[str, str]:
             from ducksdrive.system.keyring_manager import get_password_command, is_keyring_available
             from ducksdrive.core.rclone_settings import load_config
 
-            if load_config().get("use_system_keyring") and is_keyring_available():
-                env["RCLONE_PASSWORD_COMMAND"] = get_password_command()
+            if load_config().get("use_system_keyring"):
+                if is_keyring_available():
+                    env["RCLONE_PASSWORD_COMMAND"] = get_password_command()
         except Exception:
             pass
     return env
 
 
 def get_rclone_conf_path() -> str:
-    """Returns the active rclone config path (RCLONE_CONFIG, `rclone config file`, or the default)."""
+    """Returns the active rclone config path (RCLONE_CONFIG, cached `rclone config file`, or the default)."""
+    global _RCLONE_CONF_PATH_CACHE
     env_path = os.environ.get("RCLONE_CONFIG")
     if env_path:
         return os.path.expanduser(env_path)
+    if _RCLONE_CONF_PATH_CACHE is not None and _RCLONE_CONF_PATH_CACHE[0] == env_path:
+        return _RCLONE_CONF_PATH_CACHE[1]
     try:
         res = subprocess.run(
             [get_rclone_path(), "config", "file"],
@@ -283,10 +317,14 @@ def get_rclone_conf_path() -> str:
         )
         lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
         if res.returncode == 0 and lines:
-            return lines[-1]
+            resolved = lines[-1]
+            _RCLONE_CONF_PATH_CACHE = (env_path, resolved)
+            return resolved
     except Exception:
         pass
-    return _get_default_rclone_conf_path()
+    fallback = _get_default_rclone_conf_path()
+    _RCLONE_CONF_PATH_CACHE = (env_path, fallback)
+    return fallback
 
 
 def get_rclone_path() -> str:
@@ -359,11 +397,10 @@ def _list_remote_names_from_conf_fast() -> Optional[List[str]]:
     """
     global _REMOTE_NAMES_CACHE
     conf_path = _get_default_rclone_conf_path()
-    try:
-        st = os.stat(conf_path)
-        mtime_ns, size = st.st_mtime_ns, st.st_size
-    except OSError:
+    stamp = _sync_remote_types_cache_stamp(conf_path)
+    if stamp is None:
         return None
+    _, mtime_ns, size = stamp
 
     if (
         _REMOTE_NAMES_CACHE is not None
@@ -431,6 +468,7 @@ def get_remote_type_fast(remote_name: str) -> Optional[str]:
     """
     clean_name = remote_name.rstrip(":")
     conf_path = _get_default_rclone_conf_path()
+    _sync_remote_types_cache_stamp(conf_path)
 
     if os.path.isfile(conf_path):
         in_section = False
@@ -469,6 +507,7 @@ def get_drive_client_credentials(remote_name: str) -> Tuple[str, str]:
     """
     clean_name = remote_name.rstrip(":")
     conf_path = _get_default_rclone_conf_path()
+    _sync_remote_types_cache_stamp(conf_path)
     if not os.path.isfile(conf_path):
         return "", ""
     in_section = False
@@ -505,6 +544,7 @@ def get_remote_oauth_health(remote_name: str) -> Optional[str]:
     """
     clean_name = remote_name.rstrip(":")
     conf_path = _get_default_rclone_conf_path()
+    _sync_remote_types_cache_stamp(conf_path)
     if not os.path.isfile(conf_path):
         return None
     in_section = False
@@ -555,16 +595,123 @@ def get_remote_oauth_health(remote_name: str) -> Optional[str]:
     return None
 
 
+def backup_rclone_conf(use_subprocess: bool = False, conf_path: Optional[str] = None, keep: int = 5) -> Optional[str]:
+    """
+    Creates a timestamped, mode-0600 backup copy of `rclone.conf` before mutations,
+    keeping up to `keep` recent rotated backups alongside the original `.bak` fallback.
+    """
+    target = conf_path or (get_rclone_conf_path() if use_subprocess else _get_default_rclone_conf_path())
+    if not os.path.isfile(target):
+        return None
+    bak_latest = f"{target}.bak"
+    try:
+        if not os.path.exists(bak_latest):
+            shutil.copy2(target, bak_latest)
+            os.chmod(bak_latest, 0o600)
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        rotated = f"{target}.{ts}.bak"
+        idx = 1
+        while os.path.exists(rotated):
+            rotated = f"{target}.{ts}-{idx}.bak"
+            idx += 1
+        shutil.copy2(target, rotated)
+        os.chmod(rotated, 0o600)
+        # Prune oldest rotated backups beyond `keep`
+        parent = os.path.dirname(target) or "."
+        base = os.path.basename(target)
+        prefix = f"{base}."
+        candidates = [
+            os.path.join(parent, name)
+            for name in os.listdir(parent)
+            if name.startswith(prefix) and name.endswith(".bak") and name != f"{base}.bak"
+        ]
+        candidates.sort(key=lambda p: (os.path.getmtime(p), p), reverse=True)
+        for old_bak in candidates[max(1, keep) :]:
+            try:
+                os.remove(old_bak)
+            except OSError:
+                pass
+        return rotated
+    except Exception as exc:
+        logger.warning("Failed to backup rclone.conf: %s", exc)
+        return None
+
+
 def _backup_rclone_conf(use_subprocess: bool = False) -> None:
-    """Preserves the oldest `rclone.conf.bak` before mutating rclone.conf."""
-    conf_path = get_rclone_conf_path() if use_subprocess else _get_default_rclone_conf_path()
-    bak_path = conf_path + ".bak"
-    # Keep the oldest backup: never overwrite it with an already-modified copy
-    if os.path.isfile(conf_path) and not os.path.exists(bak_path):
-        try:
-            shutil.copy2(conf_path, bak_path)
-        except Exception as exc:
-            logger.warning("Failed to backup rclone.conf: %s", exc)
+    """Backward-compatible wrapper around `backup_rclone_conf`."""
+    backup_rclone_conf(use_subprocess=use_subprocess)
+
+
+def build_backend_tuning_flags(
+    remote_name: str,
+    remote_type: Optional[str] = None,
+    transfers: int = 4,
+) -> List[str]:
+    """
+    Returns backend-specific rclone chunk size, pacer, and upload concurrency flags
+    shared between `RcloneDaemon` (FUSE mount) and `TurboTransferWorker` (parallel copy).
+    """
+    clean_name = remote_name.rstrip(":")
+    rtype = (remote_type or get_remote_type_fast(clean_name) or "").strip().lower()
+    transfers_int = max(1, int(transfers))
+
+    if rtype == "drive":
+        if has_custom_drive_client_id(clean_name):
+            return [
+                "--drive-pacer-min-sleep",
+                "10ms",
+                "--drive-pacer-burst",
+                "200",
+                "--drive-chunk-size",
+                "64M",
+            ]
+        # Gentler pacer for rclone's shared Google Drive client_id to avoid 403 rate-limit stalls
+        return [
+            "--drive-pacer-min-sleep",
+            "50ms",
+            "--drive-pacer-burst",
+            "100",
+            "--drive-chunk-size",
+            "32M",
+        ]
+    if rtype == "onedrive":
+        return ["--onedrive-chunk-size", "60M"]
+    if rtype == "s3":
+        s3_conc = str(max(4, min(16, transfers_int)))
+        return ["--s3-chunk-size", "16M", "--s3-upload-concurrency", s3_conc]
+    if rtype == "dropbox":
+        return ["--dropbox-chunk-size", "48M"]
+    if rtype == "b2":
+        return ["--b2-chunk-size", "64M", "--b2-upload-cutoff", "64M"]
+    if rtype in ("google cloud storage", "gcs"):
+        return ["--gcs-chunk-size", "32M"]
+    return []
+
+
+def get_rclone_version_cached(rclone_bin: Optional[str] = None) -> Optional[Tuple[int, int, int]]:
+    """
+    Executes `rclone version` at most once per session and caches the `(major, minor, patch)` tuple.
+    """
+    global _RCLONE_VERSION_CACHE
+    if _RCLONE_VERSION_CACHE is not None:
+        return _RCLONE_VERSION_CACHE
+    try:
+        binary = rclone_bin or get_rclone_path()
+        res = subprocess.run(
+            [binary, "version"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env=get_clean_env(include_keyring=False),
+        )
+        match = re.search(r"rclone v?(\d+)\.(\d+)\.(\d+)(?:-[a-zA-Z0-9.-]+)?", res.stdout)
+        if match:
+            _RCLONE_VERSION_CACHE = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+            return _RCLONE_VERSION_CACHE
+    except Exception as exc:
+        logger.error("Could not determine rclone version: %s", exc)
+    return None
 
 
 def update_drive_client_credentials(remote_name: str, client_id: str, client_secret: str) -> Tuple[bool, str]:
@@ -624,27 +771,10 @@ def supports_vfs_read_chunk_streams(rclone_bin: Optional[str] = None) -> bool:
     global _VFS_CHUNK_STREAMS_SUPPORT_CACHE
     if _VFS_CHUNK_STREAMS_SUPPORT_CACHE is not None:
         return _VFS_CHUNK_STREAMS_SUPPORT_CACHE
-    try:
-        binary = rclone_bin or get_rclone_path()
-        res = subprocess.run(
-            [binary, "version"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=3,
-            env=get_clean_env(include_keyring=False),
-        )
-        first_line = (res.stdout.splitlines() or [""])[0].strip().lower()
-        # Format: "rclone v1.76.0"
-        for token in first_line.split():
-            ver = token.lstrip("v")
-            parts = ver.split("-")[0].split(".")
-            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-                major, minor = int(parts[0]), int(parts[1])
-                _VFS_CHUNK_STREAMS_SUPPORT_CACHE = (major, minor) >= (1, 66)
-                return _VFS_CHUNK_STREAMS_SUPPORT_CACHE
-    except Exception:
-        pass
+    ver = get_rclone_version_cached(rclone_bin)
+    if ver is not None:
+        _VFS_CHUNK_STREAMS_SUPPORT_CACHE = (ver[0], ver[1]) >= (1, 66)
+        return _VFS_CHUNK_STREAMS_SUPPORT_CACHE
     _VFS_CHUNK_STREAMS_SUPPORT_CACHE = False
     return False
 

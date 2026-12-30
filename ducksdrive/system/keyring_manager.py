@@ -16,7 +16,13 @@ import shutil
 import subprocess
 from typing import Optional
 
-from ducksdrive.core.rclone_config import _get_default_rclone_conf_path, get_clean_env, get_rclone_conf_path, get_rclone_path
+from ducksdrive.core.rclone_config import (
+    _get_default_rclone_conf_path,
+    backup_rclone_conf,
+    get_clean_env,
+    get_rclone_conf_path,
+    get_rclone_path,
+)
 from ducksdrive.i18n import tr
 
 logger = logging.getLogger(__name__)
@@ -157,13 +163,8 @@ def clear_rclone_password(service: str = DEFAULT_SERVICE, user: str = DEFAULT_US
 
 
 def _ensure_rclone_conf_backup(conf_path: str) -> None:
-    """Creates a one-time `.bak` copy of `rclone.conf` before modifying encryption state."""
-    bak_path = f"{conf_path}.bak"
-    if os.path.isfile(conf_path) and not os.path.exists(bak_path):
-        try:
-            shutil.copy2(conf_path, bak_path)
-        except Exception as exc:
-            logger.warning("Failed to create backup of %s: %s", conf_path, exc)
+    """Creates a rotated mode-0600 backup copy of `rclone.conf` before modifying encryption state."""
+    backup_rclone_conf(conf_path=conf_path)
 
 
 def verify_rclone_conf_password(password: str) -> tuple[bool, str]:

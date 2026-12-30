@@ -453,6 +453,7 @@ class TestCoreRegressions:
         from ducksdrive.core import rclone_config
 
         monkeypatch.setattr(rclone_config, "_VFS_CHUNK_STREAMS_SUPPORT_CACHE", None)
+        monkeypatch.setattr(rclone_config, "_RCLONE_VERSION_CACHE", None)
         fake_res = MagicMock()
         fake_res.returncode = 0
         fake_res.stdout = "rclone v1.76.0\n- os/version: cachyos\n"
@@ -460,6 +461,7 @@ class TestCoreRegressions:
             assert rclone_config.supports_vfs_read_chunk_streams("/usr/bin/rclone") is True
 
         monkeypatch.setattr(rclone_config, "_VFS_CHUNK_STREAMS_SUPPORT_CACHE", None)
+        monkeypatch.setattr(rclone_config, "_RCLONE_VERSION_CACHE", None)
         fake_old = MagicMock()
         fake_old.returncode = 0
         fake_old.stdout = "rclone v1.62.2\n"

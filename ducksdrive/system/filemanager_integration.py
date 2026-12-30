@@ -16,6 +16,7 @@ import hashlib
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -359,6 +360,18 @@ def _strip_autostart_flag(exec_cmd: str) -> str:
     return exec_cmd
 
 
+def _strip_autostart_flag_argv(exec_cmd: str) -> list[str]:
+    """Splits a `.desktop` Exec line (without trailing `--autostart`) into argv tokens for POSIX shell quoting."""
+    raw = _strip_autostart_flag(exec_cmd).strip()
+    if not raw:
+        return []
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        tokens = raw.split()
+    return [t for t in tokens if t != "--autostart"]
+
+
 def list_known_mount_points() -> list[tuple[str, str]]:
     """Returns deduplicated `(remote_name, abs_mount_point)` pairs for configured and default mounts."""
     from ducksdrive.core.rclone_settings import load_config
@@ -585,6 +598,7 @@ def install_filemanager_context_menus() -> bool:
         ok = False
 
     scripts_dir = _get_nautilus_scripts_dir()
+    shell_exec = " ".join(shlex.quote(part) for part in _strip_autostart_flag_argv(exec_cmd))
     nautilus_base = os.path.dirname(scripts_dir)
     if os.path.isdir(nautilus_base) or shutil.which("nautilus") is not None:
         nautilus_copy_name = tr("DucksDrive - Copiar Link")
@@ -595,19 +609,19 @@ def install_filemanager_context_menus() -> bool:
                 os.path.join(scripts_dir, nautilus_copy_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
-                f"exec {base_exec} --action copy-link \"$TARGET\"\n",
+                f"exec {shell_exec} --action copy-link \"$TARGET\"\n",
             ),
             (
                 os.path.join(scripts_dir, nautilus_path_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
-                f"exec {base_exec} --action copy-path \"$TARGET\"\n",
+                f"exec {shell_exec} --action copy-path \"$TARGET\"\n",
             ),
             (
                 os.path.join(scripts_dir, nautilus_web_name),
                 f"#!/bin/sh\nTARGET=$(printf '%s' \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}}\" | head -n 1)\n"
                 f"if [ -z \"$TARGET\" ]; then TARGET=\"$PWD\"; fi\n"
-                f"exec {base_exec} --action open-web \"$TARGET\"\n",
+                f"exec {shell_exec} --action open-web \"$TARGET\"\n",
             ),
         ]
         keep_names = {nautilus_copy_name, nautilus_path_name, nautilus_web_name}

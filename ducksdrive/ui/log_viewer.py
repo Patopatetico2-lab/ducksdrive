@@ -52,8 +52,9 @@ APP_LOG_FILE = os.path.join(LOG_DIR, "ducksdrive.log")
 MAX_READ_TAIL_BYTES = 512 * 1024  # Read at most the last 512 KB per file to keep UI snappy
 
 _SENSITIVE_KEY_VALUE_RE = re.compile(
-    r"(?i)(\b(?:pass|password|password2|secret_access_key|access_key_id|client_secret|token|access_token|refresh_token|"
-    r"--rc-pass|--rc-user|--password-command)\b(?:\s*[:=]\s*|\s+))([^\s,;\"']+)"
+    r"(?i)(\b(?:pass|password|password2|secret_access_key|aws_secret_access_key|access_key_id|client_secret|"
+    r"token|access_token|refresh_token|id_token|session_token|x-amz-security-token|service_account_credentials|"
+    r"encryption_key|set-cookie|cookie|--rc-pass|--rc-user|--password-command)\b(?:\s*[:=]\s*|\s+))([^\s,;\"']+)"
 )
 _SENSITIVE_HEADER_RE = re.compile(r"(?i)(Authorization\s*:\s*(?:Basic|Bearer)\s+)([A-Za-z0-9+/=._-]+)")
 _SENSITIVE_ESCAPED_JSON_RE = re.compile(
@@ -117,8 +118,10 @@ def _collect_system_info() -> str:
     """Collects non-sensitive environment details for bug reports."""
     rclone_ver = "unavailable"
     try:
+        from ducksdrive.core.rclone_config import get_rclone_path
+
         res = subprocess.run(
-            ["rclone", "version"],
+            [get_rclone_path(), "version"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

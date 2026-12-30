@@ -18,6 +18,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import threading
 from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger(__name__)
@@ -194,33 +195,37 @@ def _atomic_write_file(target_path: str, content: str) -> None:
         raise
 
 
+_CONFIG_LOCK = threading.RLock()
+
+
 def load_config() -> Dict[str, Any]:
     """
     Loads configuration from ~/.config/ducksdrive/config.json.
     Merges with defaults if missing keys, returning an isolated deep copy.
     """
     global _CONFIG_CACHE, _CONFIG_MTIME
-    try:
-        mtime: float | None = os.path.getmtime(CONFIG_FILE)
-    except OSError:
-        mtime = None
-
-    if _CONFIG_CACHE is not None and mtime == _CONFIG_MTIME:
-        return copy.deepcopy(_CONFIG_CACHE)
-
-    config = copy.deepcopy(DEFAULT_CONFIG)
-    if mtime is not None:
+    with _CONFIG_LOCK:
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    config.update(data)
-        except Exception as e:
-            logger.error("Failed to load config file: %s. Using defaults.", e)
+            mtime: float | None = os.path.getmtime(CONFIG_FILE)
+        except OSError:
+            mtime = None
 
-    _CONFIG_CACHE = copy.deepcopy(config)
-    _CONFIG_MTIME = mtime
-    return config
+        if _CONFIG_CACHE is not None and mtime == _CONFIG_MTIME:
+            return copy.deepcopy(_CONFIG_CACHE)
+
+        config = copy.deepcopy(DEFAULT_CONFIG)
+        if mtime is not None:
+            try:
+                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        config.update(data)
+            except Exception as e:
+                logger.error("Failed to load config file: %s. Using defaults.", e)
+
+        _CONFIG_CACHE = copy.deepcopy(config)
+        _CONFIG_MTIME = mtime
+        return config
 
 
 def save_config(config: Dict[str, Any]) -> bool:
@@ -230,14 +235,15 @@ def save_config(config: Dict[str, Any]) -> bool:
     """
     global _CONFIG_CACHE, _CONFIG_MTIME
     try:
-        _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
-        try:
-            _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
-        except OSError:
-            _CONFIG_MTIME = None
-        merged = copy.deepcopy(DEFAULT_CONFIG)
-        merged.update(copy.deepcopy(config))
-        _CONFIG_CACHE = merged
+        with _CONFIG_LOCK:
+            _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
+            try:
+                _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
+            except OSError:
+                _CONFIG_MTIME = None
+            merged = copy.deepcopy(DEFAULT_CONFIG)
+            merged.update(copy.deepcopy(config))
+            _CONFIG_CACHE = merged
         logger.info("Saved configuration successfully to %s", CONFIG_FILE)
 
         # Synchronize system autostart state
@@ -252,20 +258,21 @@ def save_last_remote(remote_name: str) -> None:
     """Atomically persists the most recently mounted remote name in ~/.config/ducksdrive/config.json."""
     global _CONFIG_CACHE, _CONFIG_MTIME
     clean = remote_name.rstrip(":") if remote_name else ""
-    config = load_config()
-    if config.get("last_remote") == clean:
-        return
-    config["last_remote"] = clean
-    try:
-        _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
+    with _CONFIG_LOCK:
+        config = load_config()
+        if config.get("last_remote") == clean:
+            return
+        config["last_remote"] = clean
         try:
-            _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
-        except OSError:
-            _CONFIG_MTIME = None
-        _CONFIG_CACHE = copy.deepcopy(config)
-        logger.info("Updated last_remote to '%s'", clean)
-    except Exception as e:
-        logger.error("Failed to save last_remote: %s", e)
+            _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
+            try:
+                _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
+            except OSError:
+                _CONFIG_MTIME = None
+            _CONFIG_CACHE = copy.deepcopy(config)
+            logger.info("Updated last_remote to '%s'", clean)
+        except Exception as e:
+            logger.error("Failed to save last_remote: %s", e)
 
 
 def save_active_remotes(remote_names: List[str]) -> None:
@@ -277,20 +284,21 @@ def save_active_remotes(remote_names: List[str]) -> None:
         if c and c not in cleaned:
             cleaned.append(c)
 
-    config = load_config()
-    if config.get("last_active_remotes") == cleaned:
-        return
-    config["last_active_remotes"] = cleaned
-    try:
-        _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
+    with _CONFIG_LOCK:
+        config = load_config()
+        if config.get("last_active_remotes") == cleaned:
+            return
+        config["last_active_remotes"] = cleaned
         try:
-            _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
-        except OSError:
-            _CONFIG_MTIME = None
-        _CONFIG_CACHE = copy.deepcopy(config)
-        logger.info("Updated last_active_remotes to %s", cleaned)
-    except Exception as e:
-        logger.error("Failed to save last_active_remotes: %s", e)
+            _atomic_write_file(CONFIG_FILE, json.dumps(config, indent=4) + "\n")
+            try:
+                _CONFIG_MTIME = os.path.getmtime(CONFIG_FILE)
+            except OSError:
+                _CONFIG_MTIME = None
+            _CONFIG_CACHE = copy.deepcopy(config)
+            logger.info("Updated last_active_remotes to %s", cleaned)
+        except Exception as e:
+            logger.error("Failed to save last_active_remotes: %s", e)
 
 
 def get_auto_mount_remotes(available_remotes: List[str]) -> List[str]:
@@ -356,7 +364,9 @@ def get_vfs_cache_usage_bytes() -> int:
                         if entry.is_dir(follow_symlinks=False):
                             stack.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
-                            total += entry.stat(follow_symlinks=False).st_size
+                            st = entry.stat(follow_symlinks=False)
+                            # Use allocated disk blocks (st_blocks * 512) so sparse VFS files report real SSD usage
+                            total += st.st_blocks * 512 if hasattr(st, "st_blocks") else st.st_size
                     except OSError:
                         pass
         except OSError:
@@ -382,7 +392,6 @@ def clear_vfs_cache_files() -> bool:
 
 
 SYSTEM_DEFAULT_PALETTE: Any = None
-_SYSTEM_DARK_CACHE: bool | None = None
 
 
 def set_system_default_palette(palette: Any) -> None:

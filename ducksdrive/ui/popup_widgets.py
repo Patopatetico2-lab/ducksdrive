@@ -305,17 +305,34 @@ def show_release_notes_dialog(
     latest_ver: str,
     release_url: str,
     release_notes: str = "",
+    tray: Optional[Any] = None,
 ) -> bool:
-    """Shows an in-app dialog displaying release notes before opening the download page."""
-    from PySide6.QtCore import QUrl
+    """Shows release notes with options to view on GitHub or download/install the update in-app."""
+    from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QDesktopServices
-    from PySide6.QtWidgets import QDialog, QPushButton, QTextBrowser
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QTextBrowser
 
-    from ducksdrive.system.updater import APP_VERSION
+    from ducksdrive.system.updater import (
+        APP_VERSION,
+        SelfUpdateWorker,
+        can_self_update,
+        detect_installation_mode,
+        spawn_detached_relauncher,
+    )
 
-    dialog = QDialog(parent)
+    class _UpdateDialog(QDialog):
+        def __init__(self, dlg_parent: Optional[QWidget]) -> None:
+            super().__init__(dlg_parent)
+            self._installing = False
+
+        def reject(self) -> None:
+            if self._installing:
+                return
+            super().reject()
+
+    dialog = _UpdateDialog(parent)
     dialog.setWindowTitle(tr("Atualização Disponível"))
-    dialog.setMinimumWidth(460)
+    dialog.setMinimumWidth(480)
 
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(16, 14, 16, 14)
@@ -327,6 +344,11 @@ def show_release_notes_dialog(
     header.setWordWrap(True)
     header.setStyleSheet("font-weight: bold; font-size: 10pt;")
     layout.addWidget(header)
+
+    reassure = QLabel(tr("Suas nuvens e configurações do Rclone serão mantidas automaticamente."))
+    reassure.setWordWrap(True)
+    reassure.setStyleSheet("font-size: 8.5pt; color: #7f8c8d;")
+    layout.addWidget(reassure)
 
     subtitle = QLabel(tr("Novidades desta versão:"))
     layout.addWidget(subtitle)
@@ -345,19 +367,111 @@ def show_release_notes_dialog(
         browser.setPlainText(tr("Consulte os detalhes completos na página oficial da release no GitHub."))
     layout.addWidget(browser, 1)
 
+    progress_label = QLabel(tr("Preparando atualização..."))
+    progress_label.hide()
+    layout.addWidget(progress_label)
+
+    progress_bar = QProgressBar()
+    progress_bar.setRange(0, 100)
+    progress_bar.setValue(0)
+    progress_bar.hide()
+    layout.addWidget(progress_bar)
+
     btn_row = QHBoxLayout()
     btn_row.addStretch()
     btn_later = QPushButton(tr("Agora Não"))
     btn_later.clicked.connect(dialog.reject)
     btn_row.addWidget(btn_later)
 
-    btn_open = QPushButton(tr("Abrir Página de Download"))
-    btn_open.setDefault(True)
-    btn_open.clicked.connect(dialog.accept)
-    btn_row.addWidget(btn_open)
+    btn_github = QPushButton(tr("Ver no GitHub"))
+    btn_row.addWidget(btn_github)
+
+    mode = detect_installation_mode()
+    auto_ok = can_self_update(mode)
+    btn_install = QPushButton(tr("Instalar Atualização"))
+    btn_install.setEnabled(auto_ok)
+    if auto_ok:
+        btn_install.setDefault(True)
+    else:
+        btn_install.setToolTip(
+            tr("Execução via repositório Git detectada. Use 'git pull' ou veja no GitHub.")
+            if mode == "source_checkout"
+            else tr("A instalação automática não está disponível para este modo de execução (%s).") % mode
+        )
+        btn_github.setDefault(True)
+    btn_row.addWidget(btn_install)
     layout.addLayout(btn_row)
 
-    if dialog.exec() == QDialog.DialogCode.Accepted:
+    opened_github = False
+    worker_holder: list[Optional[SelfUpdateWorker]] = [None]
+
+    def _on_github_clicked() -> None:
+        nonlocal opened_github
+        opened_github = True
         QDesktopServices.openUrl(QUrl(release_url))
-        return True
-    return False
+        dialog.accept()
+
+    def _on_progress(pct: int, msg: str) -> None:
+        progress_bar.setValue(max(0, min(100, int(pct))))
+        if msg:
+            progress_label.setText(msg)
+
+    def _on_finished(ok: bool, err_msg: str, relaunch_cmd: Any) -> None:
+        dialog._installing = False
+        btn_later.setEnabled(True)
+        btn_github.setEnabled(True)
+        btn_install.setEnabled(auto_ok)
+        if not ok:
+            progress_label.hide()
+            progress_bar.hide()
+            QMessageBox.warning(dialog, tr("Falha na Atualização"), err_msg or tr("Arquivo baixado inválido ou corrompido."))
+            return
+
+        res = QMessageBox.question(
+            dialog,
+            tr("Atualização Concluída"),
+            tr(
+                "O DucksDrive %s foi instalado e a instalação antiga foi substituída (suas configurações do Rclone foram mantidas).\n\nDeseja reiniciar o aplicativo agora?"
+            )
+            % latest_ver,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        dialog.accept()
+        if res == QMessageBox.StandardButton.Yes and isinstance(relaunch_cmd, list) and relaunch_cmd:
+            if isinstance(parent, QDialog):
+                parent.reject()
+            if tray is not None and hasattr(tray, "request_restart"):
+                QTimer.singleShot(0, lambda cmd=list(relaunch_cmd): tray.request_restart(cmd))
+            else:
+                relaunch_argv = list(relaunch_cmd)
+
+                def _relaunch_standalone() -> None:
+                    spawn_detached_relauncher(relaunch_argv)
+                    QApplication.quit()
+
+                QTimer.singleShot(0, _relaunch_standalone)
+
+    def _on_install_clicked() -> None:
+        if dialog._installing:
+            return
+        dialog._installing = True
+        btn_later.setEnabled(False)
+        btn_github.setEnabled(False)
+        btn_install.setEnabled(False)
+        progress_label.setText(tr("Preparando atualização..."))
+        progress_bar.setValue(0)
+        progress_label.show()
+        progress_bar.show()
+
+        worker = SelfUpdateWorker(latest_ver, mode=mode, parent=dialog)
+        worker_holder[0] = worker
+        worker.progress_changed.connect(_on_progress)
+        worker.update_finished.connect(_on_finished)
+        worker.start()
+
+    btn_github.clicked.connect(_on_github_clicked)
+    btn_install.clicked.connect(_on_install_clicked)
+
+    dialog.exec()
+    return opened_github

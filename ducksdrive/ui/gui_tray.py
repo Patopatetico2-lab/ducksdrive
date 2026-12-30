@@ -175,6 +175,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
         self.latest_stats: Optional[StatsData] = None
         self._latest_update_version: str = ""
         self._latest_release_notes: str = ""
+        self._relaunch_cmd_on_exit: Optional[list[str]] = None
         self._remote_latest_stats: dict[str, StatsData] = {}
         self._was_syncing = False
         self._idle_confirm_polls = 0
@@ -391,9 +392,15 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 self._latest_update_version,
                 self._latest_release_url,
                 self._latest_release_notes,
+                tray=self,
             )
             return
         QDesktopServices.openUrl(QUrl(self._latest_release_url))
+
+    def request_restart(self, relaunch_cmd: list[str]) -> None:
+        """Requests a safe quit (checking pending VFS uploads) and relaunches the updated app."""
+        self._relaunch_cmd_on_exit = list(relaunch_cmd)
+        self._confirm_quit()
 
     def notify_update_available(self, latest_ver: str, release_url: str, release_notes: str = "") -> None:
         """Shows update action in menu and displays a tray message if available."""
@@ -1011,6 +1018,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
             daemons=self.daemons,
             runner=self.runner,
         )
+        dialog._tray = self  # type: ignore[attr-defined]
         self._settings_dialog = dialog
         dialog.setWindowFlags(dialog.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -1370,6 +1378,8 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 self._wait_for_uploads_then_quit(pending_count)
             elif clicked is btn_quit:
                 self.request_exit.emit()
+            else:
+                self._relaunch_cmd_on_exit = None
             return
 
         if self._has_active_transfer():
@@ -1381,6 +1391,7 @@ class RcloneTrayIcon(QSystemTrayIcon):
                 QMessageBox.StandardButton.No
             )
             if res != QMessageBox.StandardButton.Yes:
+                self._relaunch_cmd_on_exit = None
                 return
         self.request_exit.emit()
 

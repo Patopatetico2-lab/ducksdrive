@@ -1492,13 +1492,17 @@ class StatusPopup(QWidget):
 
                     for idx, r in enumerate(stats.recent_transfers):
                         name = r.get("name", tr("Arquivo"))
+                        err_text = str(r.get("error") or "").strip()
                         size_str = format_bytes(int(r.get("size") or 0))
+                        display_name = f"⚠ {name}" if err_text else name
                         if idx < len(existing_recent):
-                            existing_recent[idx].update_data(name, size_str)
+                            target_item = existing_recent[idx]
+                            target_item.update_data(display_name, size_str)
                         else:
-                            recent_item = RecentTransferItem(name, size_str, is_dark=self.is_dark)
-                            recent_item.clicked.connect(self._on_recent_item_clicked)
-                            self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, recent_item)
+                            target_item = RecentTransferItem(display_name, size_str, is_dark=self.is_dark)
+                            target_item.clicked.connect(self._on_recent_item_clicked)
+                            self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, target_item)
+                        target_item.setToolTip(err_text if err_text else "")
 
                     for extra_recent in existing_recent[len(stats.recent_transfers):]:
                         self.scroll_layout.removeWidget(extra_recent)
@@ -1818,10 +1822,12 @@ class StatusPopup(QWidget):
 
     def show_near_cursor(self) -> None:
         """
-        Positions the popup nicely near the mouse cursor (unless manually moved by the user).
+        Positions the popup nicely near the mouse cursor on X11 (or compositors that allow
+        client-side window placement). Native Wayland ignores global cursor/move hints.
         """
         self.adjustSize()
-        if not self._user_moved:
+        is_wayland = QApplication.platformName().lower().startswith("wayland")
+        if not self._user_moved and not is_wayland:
             cursor_pos = QCursor.pos()
             screen = QApplication.screenAt(cursor_pos) or QApplication.primaryScreen()
             if screen is not None:

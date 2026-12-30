@@ -15,7 +15,9 @@ from collections import deque
 import http.client
 import json
 import logging
+import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -127,6 +129,32 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock.connect(self.socket_path)
 
 
+_RC_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_RC_CONN_LOCAL = threading.local()
+
+
+def _get_unix_conn(socket_path: str, timeout: float) -> UnixHTTPConnection:
+    conns: Dict[str, UnixHTTPConnection] = getattr(_RC_CONN_LOCAL, "unix_conns", {})
+    conn = conns.get(socket_path)
+    if conn is None:
+        conn = UnixHTTPConnection(socket_path, timeout=timeout)
+        conns[socket_path] = conn
+        _RC_CONN_LOCAL.unix_conns = conns
+    else:
+        conn.timeout = timeout
+    return conn
+
+
+def _drop_unix_conn(socket_path: str) -> None:
+    conns: Dict[str, UnixHTTPConnection] = getattr(_RC_CONN_LOCAL, "unix_conns", {})
+    conn = conns.pop(socket_path, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def rc_request(
     creds: RCCredentials,
     endpoint: str,
@@ -135,8 +163,8 @@ def rc_request(
 ) -> tuple[int, Dict[str, Any]]:
     """
     Performs an authenticated POST request against the Rclone RC API.
-    Routes via local Unix domain socket if creds.socket_path is set,
-    or via TCP HTTP (localhost:port) otherwise.
+    Routes via persistent keep-alive local Unix domain socket if creds.socket_path is set,
+    or via direct (no-proxy) TCP HTTP (localhost:port) otherwise.
 
     Returns:
         tuple[int, Dict[str, Any]]: HTTP status code (200, 401, etc., or 0 on error) and parsed JSON.
@@ -145,23 +173,34 @@ def rc_request(
     headers = {
         "Authorization": _get_auth_header(creds),
         "Content-Type": "application/json",
+        "Connection": "keep-alive",
     }
     path = endpoint if endpoint.startswith("/") else f"/{endpoint}"
 
     try:
         if creds.socket_path:
-            conn = UnixHTTPConnection(creds.socket_path, timeout=timeout)
-            try:
-                conn.request("POST", path, body=payload, headers=headers)
-                resp = conn.getresponse()
-                resp_bytes = resp.read()
+            last_exc: Optional[Exception] = None
+            for attempt in range(2):
+                conn = _get_unix_conn(creds.socket_path, timeout=timeout)
                 try:
-                    res_json = json.loads(resp_bytes.decode("utf-8")) if resp_bytes else {}
-                except Exception:
-                    res_json = {}
-                return resp.status, res_json
-            finally:
-                conn.close()
+                    conn.request("POST", path, body=payload, headers=headers)
+                    resp = conn.getresponse()
+                    resp_bytes = resp.read()
+                    try:
+                        res_json = json.loads(resp_bytes.decode("utf-8")) if resp_bytes else {}
+                    except Exception:
+                        res_json = {}
+                    if resp.will_close:
+                        _drop_unix_conn(creds.socket_path)
+                    return resp.status, res_json
+                except (OSError, http.client.HTTPException) as conn_err:
+                    _drop_unix_conn(creds.socket_path)
+                    last_exc = conn_err
+                    if attempt == 1:
+                        raise
+            if last_exc is not None:
+                raise last_exc
+            return 0, {}
         else:
             req = urllib.request.Request(
                 url=f"{creds.url}{path}",
@@ -169,7 +208,16 @@ def rc_request(
                 headers=headers,
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            has_proxy = any(
+                os.environ.get(var)
+                for var in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY")
+            )
+            opener_ctx = (
+                _RC_NO_PROXY_OPENER.open(req, timeout=timeout)
+                if has_proxy
+                else urllib.request.urlopen(req, timeout=timeout)
+            )
+            with opener_ctx as response:
                 resp_bytes = response.read()
                 try:
                     res_json = json.loads(resp_bytes.decode("utf-8")) if resp_bytes else {}
@@ -391,6 +439,7 @@ class RcloneStatsPoller(QThread):
         self.poll_interval = poll_interval
         self.daemon = daemon
         self._running = False
+        self._stop_event = threading.Event()
         self._recent_transfers: deque[Dict[str, Any]] = deque(maxlen=10)
         self._seen_transfers_keys: set[str] = set()
 
@@ -406,6 +455,7 @@ class RcloneStatsPoller(QThread):
     def run(self) -> None:
         """Main polling loop with adaptive intervals to avoid VFS lock contention during browsing."""
         self._running = True
+        self._stop_event.clear()
         endpoint_label = self.credentials.socket_path or self.credentials.url
         logger.info("Started stats polling thread for %s", endpoint_label)
 
@@ -436,7 +486,7 @@ class RcloneStatsPoller(QThread):
                 # Do NOT trigger on directory listings (`listed`), which causes VFS lock contention in Dolphin.
                 has_live_work = len(stats.active_transfers) > 0 or vfs_queue_count > 0
                 queue_interval = 2.0 if has_live_work else 5.0
-                should_check_queue = (now - last_queue_check >= queue_interval) or len(stats.active_transfers) > 0
+                should_check_queue = now - last_queue_check >= queue_interval
 
                 if should_check_queue and self._running:
                     vfs_st = fetch_vfs_stats(self.credentials, timeout=2.0)
@@ -470,18 +520,25 @@ class RcloneStatsPoller(QThread):
                             if not isinstance(item, dict):
                                 continue
                             name = item.get("name")
-                            if not name or item.get("error"):
+                            if not name:
                                 continue
-                            key = f"{name}_{item.get('size', 0)}_{item.get('completed_at', '')}"
+                            err_text = str(item.get("error") or "").strip()
+                            key = f"{name}_{item.get('size', 0)}_{item.get('completed_at', '')}_{err_text}"
                             if key not in self._seen_transfers_keys:
                                 self._seen_transfers_keys.add(key)
-                                self._recent_transfers.appendleft({
+                                entry_data: Dict[str, Any] = {
                                     "name": name,
                                     "size": int(item.get("size") or item.get("bytes") or 0),
                                     "completed_at": item.get("completed_at", ""),
-                                })
+                                }
+                                if err_text:
+                                    entry_data["error"] = err_text
+                                self._recent_transfers.appendleft(entry_data)
                         if len(self._seen_transfers_keys) > 100:
-                            valid_keys = {f"{it['name']}_{it['size']}_{it.get('completed_at', '')}" for it in self._recent_transfers}
+                            valid_keys = {
+                                f"{it['name']}_{it['size']}_{it.get('completed_at', '')}_{it.get('error', '')}"
+                                for it in self._recent_transfers
+                            }
                             self._seen_transfers_keys.intersection_update(valid_keys)
 
                 stats.vfs_queue_count = vfs_queue_count
@@ -544,18 +601,17 @@ class RcloneStatsPoller(QThread):
                         was_online = False
                     self.stats_updated.emit(stats)
 
-            # Adaptive sleep in small increments for responsive thread termination
+            # Event-backed sleep: zero idle wakeups and instant shutdown signal response
             sleep_interval = self.poll_interval if is_busy else max(2.0, self.poll_interval)
-            steps = int(sleep_interval / 0.1)
-            for _ in range(max(1, steps)):
-                if not self._running:
-                    break
-                time.sleep(0.1)
+            self._stop_event.wait(sleep_interval)
 
+        if self.credentials.socket_path:
+            _drop_unix_conn(self.credentials.socket_path)
         logger.info("Stopped stats polling thread.")
 
     def stop(self, wait: bool = True) -> None:
         """Stops the polling loop; optionally waits (up to 4s) for thread termination."""
         self._running = False
+        self._stop_event.set()
         if wait:
             self.wait(4000)

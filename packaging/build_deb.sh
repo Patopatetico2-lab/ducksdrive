@@ -60,7 +60,8 @@ Section: utils
 Priority: optional
 Architecture: all
 Installed-Size: $INSTALLED_SIZE
-Depends: python3, rclone, fuse3 | fuse, python3-pyside6.qtwidgets | python3-venv, python3-pyside6.qtgui | python3-pip, python3-pyside6.qtcore | python3-pip, python3-pyside6.qtsvg | python3-venv, python3-pyside6.qtdbus | python3-venv, libxcb-cursor0
+Depends: python3, rclone, fuse3 | fuse, python3-pyside6.qtwidgets, python3-pyside6.qtgui, python3-pyside6.qtcore, python3-pyside6.qtsvg, python3-pyside6.qtdbus, libxcb-cursor0
+Recommends: libsecret-tools, libnotify-bin, wl-clipboard | xclip
 Maintainer: DucksDrive <https://github.com/Patopatetico2-lab/ducksdrive>
 Homepage: https://github.com/Patopatetico2-lab/ducksdrive
 Description: Lightweight Linux system tray client for Rclone FUSE mounts
@@ -74,13 +75,8 @@ chmod 644 "$CTRL_DIR/control"
 cat << 'EOF' > "$CTRL_DIR/postinst"
 #!/bin/sh
 set -e
-if ! /usr/bin/python3 -c "import PySide6" >/dev/null 2>&1; then
-    if [ ! -x /usr/share/ducksdrive/venv/bin/python3 ]; then
-        echo "PySide6 not found in system python3; creating isolated venv in /usr/share/ducksdrive/venv..."
-        /usr/bin/python3 -m venv /usr/share/ducksdrive/venv
-        /usr/share/ducksdrive/venv/bin/pip install --upgrade pip >/dev/null 2>&1 || true
-        /usr/share/ducksdrive/venv/bin/pip install "PySide6>=6.6,<7" || echo "Warning: Failed to download PySide6 via pip. Install python3-pyside6 packages via apt." >&2
-    fi
+if ! /usr/bin/python3 -c "import PySide6.QtWidgets, PySide6.QtSvg" >/dev/null 2>&1; then
+    echo "Warning: PySide6 was not found in system python3. Install python3-pyside6.* packages via apt, or use the AppImage/Flatpak release." >&2
 fi
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 EOF

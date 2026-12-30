@@ -643,7 +643,7 @@ class SettingsDialog(QDialog):
             self.btn_check_update.setEnabled(True)
             self.btn_check_update.setText(tr("Verificar Atualizações"))
             if has_update:
-                show_release_notes_dialog(self, latest_ver, url, notes)
+                show_release_notes_dialog(self, latest_ver, url, notes, tray=getattr(self, "_tray", None))
             else:
                 QMessageBox.information(
                     self,
@@ -1339,7 +1339,7 @@ class SettingsDialog(QDialog):
                 os.remove(desktop_file)
                 update_db_bin = shutil.which("update-desktop-database")
                 if update_db_bin:
-                    subprocess.run([update_db_bin, os.path.dirname(desktop_file)], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                    subprocess.run([update_db_bin, os.path.dirname(desktop_file)], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=15)
             if os.path.exists(bin_file):
                 os.remove(bin_file)
             if appimage_path and os.path.exists(appimage_path):

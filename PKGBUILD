@@ -7,6 +7,12 @@ arch=('any')
 url="https://github.com/Patopatetico2-lab/ducksdrive"
 license=('MIT')
 depends=('python' 'pyside6' 'qt6-svg' 'rclone' 'fuse3')
+optdepends=(
+    'libsecret: Encrypt rclone.conf using the system keyring (secret-tool)'
+    'wl-clipboard: Copy shareable links on Wayland'
+    'xclip: Copy shareable links on X11'
+    'libnotify: Desktop notification fallback (notify-send)'
+)
 
 package() {
     install -dm755 "$pkgdir/usr/share/$pkgname"

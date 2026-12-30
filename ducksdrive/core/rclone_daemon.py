@@ -12,11 +12,13 @@ with dynamic fallback to fusermount3 or fusermount.
 
 import base64
 import glob
+import hashlib
 import logging
 import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -27,9 +29,10 @@ from PySide6.QtCore import QObject, Signal, Slot, QTimer, QCoreApplication, QThr
 
 from ducksdrive.i18n import tr
 from ducksdrive.core.rclone_config import (
+    build_backend_tuning_flags,
     get_clean_env,
+    get_rclone_path,
     get_remote_type_fast,
-    has_custom_drive_client_id,
     mask_command,
     supports_vfs_read_chunk_streams,
 )
@@ -82,20 +85,41 @@ def get_rc_socket_dir() -> str:
     """
     Returns the dedicated, user-private directory for DucksDrive Unix domain sockets.
     Prioritizes $XDG_RUNTIME_DIR/ducksdrive (/run/user/$UID/ducksdrive), with permissions 0700.
-    Falls back to /tmp/ducksdrive-$UID.
+    Falls back to /tmp/ducksdrive-$UID only after validating ownership and rejecting symlinks.
     """
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    candidates: list[str] = []
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
     if runtime_dir and os.path.isdir(runtime_dir):
-        sock_dir = os.path.join(runtime_dir, "ducksdrive")
-    else:
-        uid = os.getuid() if hasattr(os, "getuid") else "1000"
-        sock_dir = os.path.join("/tmp", f"ducksdrive-{uid}")
+        candidates.append(os.path.join(runtime_dir, "ducksdrive"))
+    candidates.append(os.path.join("/tmp", f"ducksdrive-{uid if uid is not None else '1000'}"))
+
+    for sock_dir in candidates:
+        try:
+            if not os.path.exists(sock_dir) and not os.path.islink(sock_dir):
+                os.makedirs(sock_dir, mode=0o700, exist_ok=True)
+            st = os.lstat(sock_dir)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                logger.warning("Rejecting unsafe socket dir (symlink or non-directory): %s", sock_dir)
+                continue
+            if uid is not None and st.st_uid != uid:
+                logger.warning("Rejecting socket dir owned by another UID (%d != %d): %s", st.st_uid, uid, sock_dir)
+                continue
+            if stat.S_IMODE(st.st_mode) != 0o700:
+                os.chmod(sock_dir, 0o700)
+            return sock_dir
+        except OSError as exc:
+            logger.debug("Socket dir %s unavailable: %s", sock_dir, exc)
+
+    from ducksdrive.core.rclone_settings import CONFIG_DIR
+
+    fallback_dir = os.path.join(CONFIG_DIR, "sockets")
+    os.makedirs(fallback_dir, mode=0o700, exist_ok=True)
     try:
-        os.makedirs(sock_dir, exist_ok=True)
-        os.chmod(sock_dir, 0o700)
-    except Exception as exc:
-        logger.debug("Failed to set 0700 permissions on socket dir %s: %s", sock_dir, exc)
-    return sock_dir
+        os.chmod(fallback_dir, 0o700)
+    except OSError:
+        pass
+    return fallback_dir
 
 
 def generate_rc_credentials(
@@ -123,7 +147,12 @@ def generate_rc_credentials(
     if use_unix_socket:
         clean_remote = remote_name.rstrip(":").replace("/", "_") if remote_name else "default"
         sock_dir = get_rc_socket_dir()
-        socket_path = os.path.join(sock_dir, f"rc-{clean_remote}.sock")
+        candidate = os.path.join(sock_dir, f"rc-{clean_remote}.sock")
+        # Linux AF_UNIX sun_path cap is 108 bytes (including NUL terminator)
+        if len(candidate.encode("utf-8")) > 103:
+            digest = hashlib.sha256(clean_remote.encode("utf-8")).hexdigest()[:16]
+            candidate = os.path.join(sock_dir, f"rc-{digest}.sock")
+        socket_path = candidate
     return RCCredentials(
         user=user,
         password=password,
@@ -212,7 +241,7 @@ def unmount_fuse_path(mount_path: str, lazy: bool = False, fallback_lazy: bool =
 
 
 def unescape_mount_path(p: str) -> str:
-    """Unescapes octal and special character sequences in /proc/mounts paths (e.g. \040)."""
+    r"""Unescapes octal and special character sequences in /proc/mounts paths (e.g. \040)."""
     return (
         p.replace(r"\040", " ")
          .replace(r"\011", "\t")
@@ -221,7 +250,7 @@ def unescape_mount_path(p: str) -> str:
     )
 
 
-_RCLONE_LOG_RE = re.compile(r"^rclone-(.+)-(\d+)\.log$")
+_RCLONE_LOG_RE = re.compile(r"^rclone-(.+)-(\d+)(?:-\d+)?\.log$")
 
 
 def compute_reconnect_backoff_ms(attempt: int) -> int:
@@ -590,8 +619,9 @@ class RcloneDaemon(QObject):
                 pass
             self._log_file = None
 
-        rclone_bin = shutil.which("rclone")
-        if not rclone_bin:
+        try:
+            rclone_bin = get_rclone_path()
+        except FileNotFoundError:
             err = tr("Rclone executable not found in PATH.")
             logger.error(err)
             self.mount_error.emit(err)
@@ -733,13 +763,13 @@ class RcloneDaemon(QObject):
             read_chunk_limit,
             "--dir-cache-time",
             dir_cache_time,
-            "--poll-interval",
-            "15s",
             "--attr-timeout",
             "10s",
             "--checkers",
             checkers,
         ]
+        if remote_type in polling_backends:
+            cmd.extend(["--poll-interval", "15s"])
         if chunk_streams > 0 and supports_vfs_read_chunk_streams(rclone_bin):
             cmd.extend(["--vfs-read-chunk-streams", str(chunk_streams)])
         if vfs_cache_mode != "off":
@@ -761,39 +791,9 @@ class RcloneDaemon(QObject):
         if vfs_cache_mode == "full":
             cmd.extend(["--vfs-read-ahead", read_ahead])
 
-        if remote_type == "drive":
-            if has_custom_drive_client_id(clean_remote_name):
-                cmd.extend([
-                    "--drive-pacer-min-sleep",
-                    "10ms",
-                    "--drive-pacer-burst",
-                    "200",
-                    "--drive-chunk-size",
-                    "64M",
-                ])
-            else:
-                # Gentler pacer for rclone's shared Google Drive client_id to avoid 403 rate-limit stalls in Dolphin
-                cmd.extend([
-                    "--drive-pacer-min-sleep",
-                    "50ms",
-                    "--drive-pacer-burst",
-                    "100",
-                    "--drive-chunk-size",
-                    "32M",
-                ])
-        elif remote_type == "onedrive":
-            cmd.extend(["--onedrive-chunk-size", "60M"])
-        elif remote_type == "s3":
-            cmd.extend([
-                "--s3-chunk-size",
-                "16M",
-                "--s3-upload-concurrency",
-                "4",
-            ])
-        elif remote_type == "dropbox":
-            cmd.extend(["--dropbox-chunk-size", "48M"])
+        cmd.extend(build_backend_tuning_flags(clean_remote_name, remote_type=remote_type, transfers=transfers_int))
         try:
-            if not is_path_mounted(self.mount_point) and os.path.isdir(self.mount_point) and os.listdir(self.mount_point):
+            if os.path.isdir(self.mount_point) and os.listdir(self.mount_point):
                 logger.warning("Mount directory '%s' is not empty; passing --allow-non-empty.", self.mount_point)
                 cmd.append("--allow-non-empty")
         except OSError:
@@ -816,13 +816,24 @@ class RcloneDaemon(QObject):
         if read_only:
             cmd.append("--read-only")
 
-        # Add per-remote custom flags (e.g. --drive-shared-with-me)
+        # Add per-remote custom flags (e.g. --drive-shared-with-me), rejecting flags that override RC auth/addr
         raw_flags = str(remote_cfg.get("custom_flags") or "").strip()
         if raw_flags:
             import shlex
+            forbidden_flags = {"--rc", "--rc-addr", "--rc-no-auth", "--rc-user", "--rc-pass"}
             try:
                 per_remote_flags = shlex.split(raw_flags)
-                cmd.extend(per_remote_flags)
+                i = 0
+                while i < len(per_remote_flags):
+                    tok = per_remote_flags[i]
+                    flag_name = tok.split("=", 1)[0]
+                    if flag_name in forbidden_flags:
+                        logger.warning("Ignoring reserved custom flag '%s' for remote '%s'.", tok, clean_remote_name)
+                        if "=" not in tok and flag_name != "--rc" and flag_name != "--rc-no-auth" and i + 1 < len(per_remote_flags):
+                            i += 1
+                    else:
+                        cmd.append(tok)
+                    i += 1
             except Exception as e:
                 logger.warning("Failed to parse custom flags '%s': %s", raw_flags, e)
 
@@ -835,9 +846,9 @@ class RcloneDaemon(QObject):
         # Open dedicated log file to prevent stdout/stderr pipe deadlock
         os.makedirs(LOG_DIR, exist_ok=True)
         prune_old_logs(keep=5)
-        log_path = os.path.join(LOG_DIR, f"rclone-{clean_remote_name}-{int(time.time())}.log")
+        log_path = os.path.join(LOG_DIR, f"rclone-{clean_remote_name}-{int(time.time())}-{os.getpid()}.log")
         try:
-            self._log_file = open(log_path, "w", encoding="utf-8")
+            self._log_file = open(log_path, "w", encoding="utf-8")  # noqa: SIM115
         except Exception as exc:
             err = tr("Falha ao abrir o arquivo de log do Rclone '%s': %s") % (log_path, exc)
             logger.error(err)
@@ -870,7 +881,7 @@ class RcloneDaemon(QObject):
             self._set_state("error")
             return False
 
-        # Asynchronous non-blocking startup check using QTimer (avoids freezing GUI)
+        # Asynchronous non-blocking startup check using QTimer with adaptive backoff (avoids hammering /proc/mounts)
         self._startup_start_time = time.time()
         startup_timer = QTimer(self)
         self._startup_timer = startup_timer
@@ -887,14 +898,23 @@ class RcloneDaemon(QObject):
                 _dispose_startup_timer()
                 return
 
+            elapsed = time.time() - self._startup_start_time
+            if elapsed > 3.0 and startup_timer.interval() < 400:
+                startup_timer.setInterval(400)
+            elif elapsed > 1.0 and startup_timer.interval() < 250:
+                startup_timer.setInterval(250)
+
             if self.process.poll() is not None:
                 _dispose_startup_timer()
                 log_content = ""
                 if self._log_file:
                     try:
                         self._log_file.flush()
-                        with open(log_path, "r", encoding="utf-8", errors="replace") as lf:
-                            log_content = lf.read()
+                        with open(log_path, "rb") as lf:
+                            lf.seek(0, os.SEEK_END)
+                            fsize = lf.tell()
+                            lf.seek(max(0, fsize - 256 * 1024), os.SEEK_SET)
+                            log_content = lf.read().decode("utf-8", errors="replace")
                     except Exception:
                         pass
 

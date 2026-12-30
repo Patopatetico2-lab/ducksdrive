@@ -15,19 +15,17 @@ Orchestrates the application lifecycle:
 
 import logging
 import os
-import re
 import signal
 import socket
-import subprocess
 import sys
 import time
 from logging.handlers import RotatingFileHandler
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import QLockFile, QObject, QSocketNotifier, QTimer, Slot
+from PySide6.QtCore import QEventLoop, QLockFile, QObject, QSocketNotifier, QTimer, Slot
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QMessageBox, QSystemTrayIcon
 
-from ducksdrive.core.rclone_config import TaskRunner, get_clean_env
+from ducksdrive.core.rclone_config import TaskRunner, get_rclone_version_cached
 from ducksdrive.core.rclone_daemon import RcloneDaemon, get_rc_socket_dir, is_path_mounted
 from ducksdrive.core.rclone_settings import (
     CONFIG_DIR,
@@ -77,24 +75,10 @@ REQUIRED_RCLONE_VERSION = (1, 63, 0)
 
 def get_rclone_version() -> Optional[tuple[int, int, int]]:
     """
-    Executes 'rclone version' and parses the version tuple,
+    Returns the cached `(major, minor, patch)` tuple from `rclone version`,
     ignoring pre-release or development suffixes (e.g. 1.73.5-beta, 1.74.0-DEV).
     """
-    try:
-        result = subprocess.run(
-            ["rclone", "version"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5,
-            env=get_clean_env(include_keyring=False)
-        )
-        match = re.search(r"rclone v?(\d+)\.(\d+)\.(\d+)(?:-[a-zA-Z0-9.-]+)?", result.stdout)
-        if match:
-            return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-    except Exception as e:
-        logger.error("Could not determine rclone version: %s", e)
-    return None
+    return get_rclone_version_cached()
 
 
 def _get_instance_socket_path() -> str:
@@ -634,6 +618,12 @@ class RcloneAppController(QObject):
             if d.is_running() or d.is_process_alive() or d.state in ("starting", "unmounting"):
                 d.stop()
         self._cleanup_threads()
+        relaunch_cmd = getattr(self.tray, "_relaunch_cmd_on_exit", None)
+        if relaunch_cmd:
+            self.tray._relaunch_cmd_on_exit = None
+            from ducksdrive.system.updater import spawn_detached_relauncher
+
+            spawn_detached_relauncher(list(relaunch_cmd))
         self.app.quit()
         QTimer.singleShot(0, self.app.quit)
 
@@ -696,17 +686,11 @@ def main() -> None:
         )
         sys.exit(0)
 
-    # Synchronize autostart desktop file and file-manager context menus once single-instance lock is held
+    # Synchronize autostart desktop file once single-instance lock is held
     if first_boot:
         save_config(cfg)
     _sync_autostart(bool(cfg.get("autostart", True)))
-    try:
-        if bool(cfg.get("context_menu_integration", True)):
-            install_filemanager_context_menus()
-        else:
-            remove_filemanager_context_menus()
-    except Exception as exc:
-        logger.debug("Failed to synchronize file manager context menus: %s", exc)
+    sync_ctx_menus = bool(cfg.get("context_menu_integration", True))
 
     # 2. System Tray Availability Check
     # On --autostart (especially KDE Plasma 6 via systemd-xdg-autostart-generator), plasmashell's
@@ -720,16 +704,25 @@ def main() -> None:
     else:
         max_wait_sec = 2.0 if is_tray_desktop else 1.0
 
-    tray_available = False
-    tray_deadline = time.monotonic() + max_wait_sec
-    while True:
-        if QSystemTrayIcon.isSystemTrayAvailable():
-            tray_available = True
-            break
-        if time.monotonic() >= tray_deadline:
-            break
-        time.sleep(0.2)
-        app.processEvents()
+    tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+    if not tray_available:
+        tray_deadline = time.monotonic() + max_wait_sec
+        wait_loop = QEventLoop()
+        poll_timer = QTimer()
+        poll_timer.setInterval(200)
+
+        def _poll_tray() -> None:
+            nonlocal tray_available
+            if QSystemTrayIcon.isSystemTrayAvailable():
+                tray_available = True
+                wait_loop.quit()
+            elif time.monotonic() >= tray_deadline:
+                wait_loop.quit()
+
+        poll_timer.timeout.connect(_poll_tray)
+        poll_timer.start()
+        wait_loop.exec()
+        poll_timer.stop()
 
     if not tray_available:
         logger.info("System tray is not available. DucksDrive will open in Window Mode (GNOME Wayland/Vanilla compatible).")
@@ -776,6 +769,17 @@ def main() -> None:
         autostart_mode=is_autostart,
         enable_ipc=True,
     )
+    # Defer file-manager context menu I/O off the critical startup path
+    def _sync_context_menus() -> None:
+        try:
+            if sync_ctx_menus:
+                install_filemanager_context_menus()
+            else:
+                remove_filemanager_context_menus()
+        except Exception as exc:
+            logger.debug("Failed to synchronize file manager context menus: %s", exc)
+
+    controller.runner.submit(_sync_context_menus)
     controller.run()
 
     # 5. Execute Loop

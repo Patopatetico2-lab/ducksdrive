@@ -5,6 +5,7 @@ ducksdrive/ui/turbo_transfer_dialog.py - Parallel Turbo Transfer worker and dial
 import os
 import re
 import subprocess
+import time
 from collections import deque
 from typing import Any, Optional
 
@@ -27,7 +28,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ducksdrive.core.rclone_config import TaskRunner, get_clean_env, get_rclone_path
+from ducksdrive.core.rclone_config import (
+    TaskRunner,
+    build_backend_tuning_flags,
+    get_clean_env,
+    get_rclone_path,
+    get_remote_type_fast,
+)
 from ducksdrive.core.rclone_daemon import RcloneDaemon
 from ducksdrive.core.rclone_settings import apply_app_theme, get_remote_config, load_config
 from ducksdrive.core.rclone_stats import rc_vfs_refresh
@@ -77,6 +84,8 @@ class TurboTransferWorker(QThread):
         transfers: int = 8,
         multi_thread_streams: int = 4,
         bwlimit: str = "",
+        remote_name: str = "",
+        use_fast_list: bool = True,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -85,6 +94,8 @@ class TurboTransferWorker(QThread):
         self.transfers = max(1, min(16, int(transfers)))
         self.multi_thread_streams = max(1, min(8, int(multi_thread_streams)))
         self.bwlimit = (bwlimit or "").strip()
+        self.remote_name = remote_name.rstrip(":")
+        self.use_fast_list = bool(use_fast_list)
         self._process: Optional[subprocess.Popen[str]] = None
         self._cancelled = False
 
@@ -115,12 +126,19 @@ class TurboTransferWorker(QThread):
             str(checkers),
             "--multi-thread-streams",
             str(self.multi_thread_streams),
-            "--fast-list",
+            "--buffer-size",
+            "32M",
+            "--multi-thread-cutoff",
+            "64M",
             "--stats",
             "1s",
             "--stats-one-line",
             "-v",
         ]
+        if self.use_fast_list:
+            cmd.append("--fast-list")
+        if self.remote_name:
+            cmd.extend(build_backend_tuning_flags(self.remote_name, transfers=self.transfers))
         if self.bwlimit and self.bwlimit.lower() != "off":
             cmd.extend(["--bwlimit", self.bwlimit])
 
@@ -134,6 +152,7 @@ class TurboTransferWorker(QThread):
                 env=get_clean_env(),
             )
             last_lines: deque[str] = deque(maxlen=8)
+            last_emit_ts = 0.0
             if self._process.stdout is not None:
                 for raw_line in self._process.stdout:
                     if self._cancelled:
@@ -141,10 +160,14 @@ class TurboTransferWorker(QThread):
                     line = raw_line.strip()
                     if line:
                         last_lines.append(line)
-                        self.progress_line.emit(line)
                         parsed = parse_rclone_stats_line(line)
+                        now = time.monotonic()
                         if parsed is not None:
                             self.progress_updated.emit(parsed[0], parsed[1])
+                            last_emit_ts = now
+                        elif now - last_emit_ts >= 0.15:
+                            self.progress_line.emit(line)
+                            last_emit_ts = now
             try:
                 self._process.wait(timeout=5)
             except subprocess.TimeoutExpired:
@@ -248,6 +271,16 @@ class TurboTransferDialog(QDialog):
         self.transfers_spin.setRange(2, 16)
         self.transfers_spin.setValue(8)
         form.addRow(tr("Arquivos Simultâneos:"), self.transfers_spin)
+
+        self.streams_spin = QSpinBox()
+        self.streams_spin.setRange(1, 8)
+        self.streams_spin.setValue(4)
+        form.addRow(tr("Fluxos por Arquivo:"), self.streams_spin)
+
+        self.fast_list_checkbox = QCheckBox(tr("Usar listagem rápida em lote (--fast-list)"))
+        rtype = (get_remote_type_fast(self.remote_name) or "").lower()
+        self.fast_list_checkbox.setChecked(rtype in ("drive", "s3", "b2", "gcs", "google cloud storage", "dropbox", ""))
+        form.addRow("", self.fast_list_checkbox)
 
         self.bwlimit_checkbox = QCheckBox(tr("Respeitar limite de velocidade configurado no aplicativo"))
         form.addRow("", self.bwlimit_checkbox)
@@ -384,7 +417,10 @@ class TurboTransferDialog(QDialog):
             src,
             dst,
             transfers=self.transfers_spin.value(),
+            multi_thread_streams=self.streams_spin.value(),
             bwlimit=self._effective_bwlimit(),
+            remote_name=self.remote_name,
+            use_fast_list=self.fast_list_checkbox.isChecked(),
             parent=self,
         )
         self._worker = worker
@@ -414,6 +450,13 @@ class TurboTransferDialog(QDialog):
     def closeEvent(self, event: Any) -> None:
         if self._worker is not None and self._worker.isRunning():
             self._worker.cancel()
-            self._worker.wait(2000)
+            if not self._worker.wait(8000):
+                proc = self._worker._process
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                self._worker.wait(2000)
         self._refresh_runner.wait_all(3000, run_queued=False)
         super().closeEvent(event)

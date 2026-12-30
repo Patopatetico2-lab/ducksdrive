@@ -150,6 +150,84 @@ class TestUpdater:
             "<h2>Novidades</h2>",
         )
 
+    def test_self_update_user_local_replaces_package_and_preserves_configs(self, tmp_path, monkeypatch):
+        import io
+        import tarfile
+        from ducksdrive.system import updater
+
+        xdg_data = tmp_path / "share"
+        xdg_bin = tmp_path / "bin"
+        install_dir = xdg_data / "ducksdrive"
+        old_pkg = install_dir / "ducksdrive"
+        old_pkg.mkdir(parents=True)
+        (old_pkg / "__init__.py").write_text('__version__ = "1.1.4"\n', encoding="utf-8")
+        (old_pkg / "old_marker.py").write_text("# obsolete\n", encoding="utf-8")
+        (install_dir / "ducksdrive.log").write_text("keep log\n", encoding="utf-8")
+
+        rclone_conf = tmp_path / "config" / "rclone" / "rclone.conf"
+        rclone_conf.parent.mkdir(parents=True)
+        rclone_conf.write_text("[gdrive]\ntype = drive\n", encoding="utf-8")
+        app_cfg = tmp_path / "config" / "ducksdrive" / "config.json"
+        app_cfg.parent.mkdir(parents=True)
+        app_cfg.write_text('{"language": "en_US"}\n', encoding="utf-8")
+
+        monkeypatch.setenv("XDG_DATA_HOME", str(xdg_data))
+        monkeypatch.setenv("XDG_BIN_HOME", str(xdg_bin))
+
+        tar_buf = io.BytesIO()
+        with tarfile.open(fileobj=tar_buf, mode="w:gz") as tf:
+            for arc_name, data in (
+                ("ducksdrive-1.1.5/ducksdrive/__init__.py", b'__version__ = "1.1.5"\n'),
+                ("ducksdrive-1.1.5/ducksdrive/main.py", b"def main(): pass\n"),
+                ("ducksdrive-1.1.5/pad.bin", os.urandom(12000)),
+            ):
+                info = tarfile.TarInfo(name=arc_name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        tar_bytes = tar_buf.getvalue()
+        assert len(tar_bytes) >= 10_000
+
+        def _fake_download(_url, dest_path, progress_cb=None, label="", timeout=60.0):
+            with open(dest_path, "wb") as f:
+                f.write(tar_bytes)
+
+        with patch("ducksdrive.system.updater._download_file", side_effect=_fake_download):
+            ok, err, relaunch = updater.perform_self_update("v1.1.5", mode="user_local")
+
+        assert ok is True, err
+        assert relaunch == [str(xdg_bin / "ducksdrive")]
+        assert not (old_pkg / "old_marker.py").exists()
+        assert '1.1.5' in (old_pkg / "__init__.py").read_text(encoding="utf-8")
+        assert (install_dir / "ducksdrive.log").read_text(encoding="utf-8") == "keep log\n"
+        assert rclone_conf.read_text(encoding="utf-8") == "[gdrive]\ntype = drive\n"
+        assert app_cfg.read_text(encoding="utf-8") == '{"language": "en_US"}\n'
+
+    def test_self_update_appimage_atomic_replace_and_invalid_version_guard(self, tmp_path, monkeypatch):
+        import stat
+        from ducksdrive.system import updater
+
+        ok_bad, _err_bad, _ = updater.perform_self_update("../../etc/passwd", mode="appimage")
+        assert ok_bad is False
+
+        appimage_file = tmp_path / "DucksDrive-x86_64.AppImage"
+        appimage_file.write_bytes(b"OLD_APPIMAGE")
+        monkeypatch.setenv("APPIMAGE", str(appimage_file))
+
+        new_payload = b"\x7fELF" + b"\x00" * (5 * 1024 * 1024 + 1024)
+
+        def _fake_download(_url, dest_path, progress_cb=None, label="", timeout=60.0):
+            with open(dest_path, "wb") as f:
+                f.write(new_payload)
+
+        with patch("ducksdrive.system.updater._download_file", side_effect=_fake_download):
+            ok, err, relaunch = updater.perform_self_update("v1.1.5", mode="appimage")
+
+        assert ok is True, err
+        assert relaunch == [str(appimage_file)]
+        assert appimage_file.read_bytes().startswith(b"\x7fELF")
+        assert appimage_file.stat().st_size == len(new_payload)
+        assert bool(appimage_file.stat().st_mode & stat.S_IXUSR)
+
 
 # ============================================================================
 # 2. Notifications Tests
